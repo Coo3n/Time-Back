@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Time Back</string>
+	<key>CFBundleExecutable</key>
+	<string>FocusWindow</string>
+	<key>CFBundleIconFile</key>
+	<string>FocusWindow</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.focuswindow.mac</string>
+	<key>CFBundleName</key>
+	<string>Time Back</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.1.3</string>
+	<key>CFBundleVersion</key>
+	<string>29</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Time Back проверяет вкладки для ограничений сайтов и дневных лимитов. Правило «Сериалы» распознаёт серии по заголовку и адресу страницы на этом Mac. Адреса и заголовки не сохраняются.</string>
+</dict>
+</plist>

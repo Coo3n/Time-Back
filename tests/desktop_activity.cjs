@@ -1,0 +1,32 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), vm = require('node:vm');
+const noop = () => {}, stub = {classList:{contains:()=>false},style:{}};
+const document = {querySelector:()=>stub,querySelectorAll:()=>[],getElementById:()=>stub};
+const ctx = vm.createContext({document,window:{addEventListener:noop},setInterval:noop,console,URL});
+const evaluate = src => vm.runInContext(src,ctx);
+evaluate(fs.readFileSync(require.resolve('../desktop/app.js'),'utf8'));
+evaluate(`state={rules:{enabled:true,apps:[],domains:['youtube.com'],scheduleEnabled:false,limitMinutes:30},
+  platform:'mac',usage:{updated:Date.now()/1000,date:localDay(),seconds:{'domain:youtube.com':678},tabAccess:{chrome:'ok'},reasons:{}},
+  systemSites:{connected:true},backgroundReady:true,proxyReady:true,names:{}}`);
+assert.equal(evaluate('formatRemaining(1122)'),'18:42');
+assert.equal(evaluate('formatRemaining(3600)'),'1:00:00');
+assert.equal(evaluate('formatRemaining(0.01)'),'00:01');
+assert.equal(evaluate('formatRemaining(-1)'),'00:00');
+const status = () => evaluate("statusFor('domain:youtube.com')");
+assert.equal(status(),'На паузе');
+evaluate("state.usage.reasons['domain:youtube.com']='audio'");
+assert.equal(status(),'Звук в фоне');
+evaluate("state.usage.reasons['domain:youtube.com']='tab'");
+assert.equal(status(),'Активная вкладка');
+evaluate("state.usage.seconds['domain:youtube.com']=1800");
+assert.equal(status(),'Лимит исчерпан');
+evaluate("state.usage.updated=0");
+assert.equal(status(),'Нет связи');
+evaluate("state.usage.updated=Date.now()/1000;state.usage.seconds={};state.usage.reasons={};state.usage.tabAccess={safari:'denied'}");
+assert.equal(status(),'Нет доступа');
+evaluate("state.usage.tabAccess={safari:'allowed'}");
+assert.equal(evaluate("accessWarning()"),'');
+assert.equal(evaluate("displayRemaining('domain:youtube.com')"),'30:00');
+evaluate("state.rules.enabled=false");
+assert.equal(status(),'Выключено');
+console.log('PASS: timer formatting, active, paused, exhausted, disabled and disconnected');

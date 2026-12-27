@@ -1,0 +1,73 @@
+/* A compact preferences sheet stays inside the draggable window. */
+.device:has(.preferences) #home {visibility:visible}
+.device:has(.preferences) .screen.on[inert] {filter:blur(7px)}
+.preferences-shade {
+  position:absolute;inset:0;z-index:4;background:#080e1dc2;
+}
+.device .overlay.preferences {
+  inset:32px 17px var(--toast-space,0px);margin-block:auto;width:auto;height:max-content;
+  max-height:calc(100% - 48px - var(--toast-space,0px));border-radius:20px;
+  background:var(--surface);padding:15px 16px 17px;scrollbar-gutter:auto;scrollbar-width:thin;
+  box-shadow:0 12px 32px #0005,inset 0 0 0 1px #e1ebff1c
+}
+.preferences>* {flex:none}
+.preferences>.head {margin:0 0 11px 5px}
+.device .preferences .head .header-link {padding:0 7px;margin-right:-2px}
+.preferences .connection-group {background:var(--panel);padding:4px;border:0;border-radius:14px}
+.preferences .connection-row {position:relative;padding:10px 9px;min-height:53px;gap:10px}
+.preferences .connection-row+.connection-row {border:0}
+.preferences .connection-row+.connection-row::before {
+  content:"";position:absolute;inset:0 10px auto 38px;height:1px;background:var(--line)
+}
+.preferences .connection-row[data-counter]>svg:first-child {width:21px;height:21px}
+.preferences .connection-row>svg:first-child {width:19px;height:19px;color:var(--blue)}
+.preferences .connection-row>svg:last-child {width:14px;color:var(--muted)}
+.preferences .connection-copy strong {font-weight:530;font-size:14px;letter-spacing:-.15px}
+.preferences .connection-state {max-width:95px;font-size:12px}
+.device .preferences .connection-intro,.device .preferences .settings-note {
+  margin:12px 5px 0;font-size:13px;line-height:1.45;overflow-wrap:anywhere;
+}
+.device .preferences .connection-intro {margin:0 5px 12px}
+.preferences .connection-copy small {margin-top:3px;line-height:1.35}
+.device .preferences .locked-note {color:var(--blue)}
+.preferences .guard-detail {white-space:pre-line}
+.preferences .wide {margin:12px 0 0;font-size:13px;min-height:42px;border-radius:var(--control-radius)}
+.preferences>.header-link {margin-top:8px}
+.preferences .site-advanced {margin-top:9px}
+.preferences summary {
+  display:flex;align-items:center;gap:8px;list-style:none;
+  font-size:13px;line-height:18px;padding:8px 6px
+}
+.preferences summary::-webkit-details-marker {display:none}
+.preferences summary::before {
+  content:"";width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;
+  transform:rotate(45deg);margin-right:1px
+}
+.preferences details[open]>summary::before {transform:rotate(135deg);margin-bottom:3px}
+.preferences .site-advanced[open] {display:block}
+.preferences .site-advanced button {margin:4px 0 0;padding:8px 6px;display:block;font-size:13px}
+.preferences .site-advanced .network-restore {color:var(--danger);min-height:34px}
+.preferences .install-steps {
+  list-style:none;counter-reset:step;font-size:13px;line-height:1.5;
+  background:var(--panel);border-radius:14px;padding:13px;margin:0
+}
+.preferences .install-steps li {display:flex;align-items:baseline;gap:10px;margin-bottom:0;padding-left:0;counter-increment:step}
+.preferences .install-steps li+li {margin-top:12px}
+.preferences .install-steps li::before {
+  content:counter(step);text-align:center;flex:none;background:var(--raised);color:var(--blue);
+  width:21px;line-height:21px;border-radius:50%;font-size:12px;font-weight:600
+}
+.preferences .service-status {
+  display:flex;align-items:baseline;gap:0 12px;flex-wrap:wrap;justify-content:space-between;
+  color:var(--muted);font-size:12px;margin:12px 5px 0
+}
+.preferences .service-line {min-height:20px;line-height:20px}
+.preferences .service-line:before {
+  content:"";display:inline-block;width:7px;height:7px;vertical-align:1px;
+  margin-right:7px;background:var(--enabled);border-radius:50%
+}
+.preferences .service-line.has-error:before {background:var(--danger)}
+.preferences .service-details summary {font-size:12px;line-height:18px;padding:6px;color:var(--muted)}
+.preferences .service-details[open] {width:100%}
+.device .preferences .service-details .settings-note {margin:5px 0 0;font-size:12px}
+.device .preferences .service-error {color:var(--danger);margin-top:6px}

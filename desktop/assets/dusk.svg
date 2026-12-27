@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="208" viewBox="0 0 390 208">
+ <defs>
+  <linearGradient id="dusk" x1="0" x2=".22" y2="1">
+   <stop stop-color="#0e1936"/><stop offset=".46" stop-color="#293b6c"/>
+   <stop offset=".72" stop-color="#625884"/><stop offset=".95" stop-color="#ff9f7d"/>
+  </linearGradient>
+  <radialGradient id="aura"><stop stop-color="#ffeac8" stop-opacity=".29"/><stop offset="1" stop-color="#ffeac8" stop-opacity="0"/></radialGradient>
+  <linearGradient id="shade" x2="0" y2="1">
+   <stop stop-color="#151a38" stop-opacity="0"/><stop offset=".56" stop-color="#151a38" stop-opacity=".38"/>
+   <stop offset="1" stop-color="#151a38" stop-opacity="0"/>
+  </linearGradient>
+  <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+  <radialGradient id="sunset">
+   <stop stop-color="#ffbc8f"/><stop offset=".4" stop-color="#ff967e" stop-opacity=".7"/>
+   <stop offset="1" stop-color="#eb8ba1" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="trail" x1="0" x2="1" y1="1" y2="0">
+   <stop stop-color="#fff5da" stop-opacity=".9"/><stop offset="1" stop-color="#d8e6ff" stop-opacity="0"/>
+  </linearGradient>
+  <path id="pine" d="M0 0L-1.6 6 -1 5 -2.6 10 -1.6 9 -3.2 14 -2.1 13 -4 18 -2.3 17 -4.7 22 -2.8 21 -5 25 -0.5 24 -.5 29H.5V24L5 25 3 21 4.7 22 2.2 17 4 18 2 13 3.2 14 1.6 9 2.7 10 1.1 5 1.6 6Z"/>
+  <g id="copse">
+   <use href="#pine" transform="translate(0 1) scale(.74)"/>
+   <use href="#pine" transform="translate(5 6) scale(.48)"/>
+   <use href="#pine" transform="translate(9 -6) scale(1.05)"/>
+   <use href="#pine" transform="translate(14 4) scale(.63)"/>
+   <use href="#pine" transform="translate(19 -2) scale(.89)"/>
+   <use href="#pine" transform="translate(24 9) scale(.41)"/>
+  </g>
+ </defs>
+ <path fill="url(#dusk)" d="M0 0H390V208H0Z"/><circle cx="323" cy="91" r="64" fill="url(#aura)"/>
+ <path fill="#fff1cd" d="M327 72a20 20 0 1 0 15 28 20 20 0 0 1-15-28"/>
+ <g stroke="white" stroke-linecap="round">
+  <path opacity=".6" stroke-width="1.5" d="M99 19h0M164 39h0M238 14h0M262 73h0M316 52h0M366 95h0M212 128h0M125 86h0M20 53h0M237 60h0M280 23h0M149 11h0M301 119h0"/>
+  <path opacity=".5" d="M119 65h0M359 55h0M231 112h0M191 59h0M256 33h0M322 18h0M381 73h0M287 89h0M192 118h0M158 134h0M17 107h0M79 40h0M122 44h0M264 116h0M42 130h0M139 119h0M350 112h0"/>
+ </g>
+ <path fill="#fff1cd" opacity=".85" d="M270 89l1 3 1.7 1-1.7 1-1 3-1-3-1.7-1 1.7-1zM354 46l.7 2 1.3.8-1.3.8-.7 2-.7-2-1.3-.8 1.3-.8zM106 36l.7 2 1.3.8-1.3.8-.7 2-.7-2-1.3-.8 1.3-.8z"/>
+ <path fill="url(#trail)" d="M243 54l66-36-65 37z"/><circle fill="#fff1cd" cx="243" cy="54.5" r="1"/>
+ <ellipse cx="260" cy="166" rx="178" ry="56" fill="url(#sunset)"/>
+ <path fill="#ffd1a2" opacity=".34" d="M162 132l72 19 18 2zM295 135l-40 16 24-8z"/>
+ <path fill="#795879" d="M22 179L115 148 129 154 145 148 172 158 187 155 201 161 215 160 229 166 248 156 255 157 270 146 282 135 288 137 294 130 315 144 360 133 390 121V208H0Z"/>
+ <path fill="#d68c86" d="M251 157L282 135 271 149 274 144 264 149zM288 137L294 130 300 135 295 133 292 140 293 135z"/>
+ <path fill="#48426c" d="M0 149L40 153 85 169 116 156 137 158 171 170 183 166 210 175 253 167 291 153 301 154 313 141 320 144 343 116 348 119 356 108 383 130 390 123V208H0Z"/>
+ <path fill="#b57583" d="M320 144L343 116 348 119 356 108 348 127 344 131 347 121 341 125 332 140 333 133Z"/>
+ <path fill="#efb292" d="M326 139L343 116 339 126 340 122Z M348 119L356 108 354 114Z"/>
+ <path fill="#33365c" d="M0 134L32 151 63 158 96 165 118 177 144 173 159 175 168 174 189 181 211 178 221 177 244 179 273 164 280 164 303 158 314 156 338 144 348 143 390 119V208H0Z"/>
+ <path fill="#222943" d="M0 155L34 168 65 171 121 187 150 178 185 183 211 178 278 167 311 169 348 153 390 143V208H0Z"/>
+ <g fill="#222943">
+  <use href="#copse" transform="translate(299 163) scale(.4)"/><use href="#copse" transform="translate(309 162) scale(.34)"/>
+  <use href="#copse" transform="translate(318 157) scale(.45)"/><use href="#copse" transform="translate(330 152) scale(.54)"/>
+  <use href="#copse" transform="translate(344 147) scale(.59)"/><use href="#copse" transform="translate(359 141) scale(.73)"/>
+  <use href="#copse" transform="translate(375 132) scale(.83)"/>
+ </g>
+ <path filter="url(#grain)" opacity=".065" d="M0 0H390V199H0Z"/>
+ <rect y="112" width="390" height="62" fill="url(#shade)"/>
+ <g fill="#141924">
+  <path d="M0 173Q38 176 69 183T149 190T240 184Q293 179 312 173T390 165V208H0Z"/>
+  <use href="#copse" transform="translate(300 169) scale(.55)"/><use href="#copse" transform="translate(313 167) scale(.43)"/>
+  <use href="#copse" transform="translate(324 163) scale(.66)"/><use href="#copse" transform="translate(339 159) scale(.84)"/>
+  <use href="#copse" transform="translate(359 150) scale(1.14)"/><use href="#pine" transform="translate(388 108) scale(2.35)"/>
+  <use href="#copse" transform="translate(-10 152) scale(1.28)"/><use href="#copse" transform="translate(20 167) scale(.69)"/>
+  <use href="#copse" transform="translate(36 172) scale(.54)"/><use href="#copse" transform="translate(50 176) scale(.36)"/>
+ </g>
+</svg>

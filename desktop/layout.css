@@ -1,0 +1,193 @@
+/* The desktop shells share a 390 x 566 canvas. Keep focus rings and
+   scroll bars outside the content column, including on Windows. */
+.device {--inset:23px;--control-radius:12px}
+.device .screen:not(#home) {padding:10px var(--inset) 18px}
+.device .head .header-link {font-size:14px;min-height:36px;padding:0 9px;margin-right:-7px}
+.device .title-app {margin-left:-8px;gap:4px}
+.device .title-app .back {
+  width:32px;height:36px;flex:none;display:flex;align-items:center;justify-content:center;
+  font-size:0;color:var(--action);padding:0
+}
+.device .back::before,#home .chevron::before {
+  content:"";display:block;width:7px;height:7px;
+  border-top:1.6px solid currentColor;border-right:1.6px solid currentColor;transform:rotate(45deg)
+}
+.device .back::before {width:9px;height:9px;transform:rotate(-135deg);margin-left:4px}
+.device .items,.device .settings-scroll {scroll-padding-block:6px;scrollbar-gutter:auto}
+.device [data-scroll-more] {
+  -webkit-mask-image:linear-gradient(black calc(100% - 17px),transparent);
+  mask-image:linear-gradient(black calc(100% - 17px),transparent);
+  scroll-padding-bottom:17px
+}
+.device .buttons button,#list .bottom-actions button,#editor .foot button {
+  min-height:42px;padding:10px 12px;border-radius:var(--control-radius);
+  font-size:13px;font-weight:570;line-height:18px
+}
+
+/* The right edge stays still when a row has no individual timer. */
+#home .chevron {display:flex;align-items:center;justify-content:center;font-size:0;width:11px;height:16px}
+#home .chevron::before {width:6px;height:6px;margin-right:3px;opacity:.92}
+#home .today-right[hidden]+.chevron {margin-left:auto}
+#home .today-row {gap:11px}
+#home .today-copy {gap:9px}
+#home .today-status {line-height:16px}
+#home .nav-row {padding-inline:7px;margin-left:-7px;height:36px}
+#homeAdd {background:var(--panel);border-radius:11px;margin-right:0;width:34px;height:34px;min-height:34px}
+#homeAdd[aria-expanded=true] {background:var(--selected);color:var(--ink)}
+#home #homeNotice {padding-inline:8px}
+#home #lockHint {padding-bottom:8px}
+#home .home-actions {padding-top:7px}
+#home .power-actions {gap:10px}
+#home:has(#homeNotice:not([hidden])) .home-actions {padding-top:4px}
+
+/* Anchored choice menus. */
+.device .add-type-menu,.device .target-menu {
+  border-radius:17px;padding:6px;
+  box-shadow:inset 0 0 0 1px #e1ebff1c,0 8px 26px #02071188
+}
+.device .add-type-menu {width:188px;border-radius:15px}
+.today-head .add-type-menu {top:calc(100% + 3px)}
+#home:has(.add-type-menu) #todayList,#list:has(.add-type-menu)>.items {opacity:.55}
+#home:has(.add-type-menu) #todayList .empty-state,#list:has(.add-type-menu)>.items .empty-state {visibility:hidden}
+.device .add-type-choice {
+  min-height:43px;gap:11px;padding:8px 11px;border-radius:10px;
+  font-size:14px;font-weight:520;line-height:20px;letter-spacing:-.12px
+}
+.device .add-type-choice svg {width:19px;height:19px}
+.device .preset-mark {
+  display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;
+  background:#a9c7ff13;color:var(--blue)
+}
+.preset-mark svg {width:20px;height:20px}
+.device .target-menu {right:var(--inset);border-radius:14px}
+.target-menu .target-menu-remove {font-size:13px;padding:10px 13px;border-radius:9px}
+
+/* Search, targets and all eight ready-made sets. */
+#list>.head {margin-bottom:13px}
+#list .search {margin:0 0 10px}
+#list .search svg {width:17px;height:17px;top:11px;pointer-events:none}
+#list .search input {height:40px;font-size:14px;border-radius:11px}
+#list .filters {margin:0 0 9px;border-radius:11px}
+#list .filters button {font-weight:490;border-radius:8px}
+#list .filters button[data-filter=app] {flex:1.3}
+#list .items,#presets .items {margin-inline:-6px;padding:0 6px}
+#list .target-row {gap:5px}
+#list .target-row .item {padding:12px 5px 12px 0;gap:10px;min-height:64px}
+#list .target-row .item:has(.track[hidden]) {padding-block:10px;min-height:58px}
+#list .target-row:last-child {border-bottom:0}
+#list .target-row .name {display:block;line-height:18px;font-weight:550;overflow-wrap:anywhere}
+#list .target-row .sub,#list .target-row .remaining small {margin-top:3px;line-height:16px}
+#list .target-row .remaining {line-height:18px;font-weight:560}
+#list .target-row .remaining small {letter-spacing:-.1px}
+#list .target-row .track {margin-top:6px;background:#36445e}
+#list .row-remove {width:30px;height:34px;flex-basis:30px}
+#list .bottom-actions {margin-top:8px;padding-top:12px}
+#list .bottom-actions #addButton,#list .bottom-actions .preset-trigger {font-size:13px;padding:10px 12px}
+#list .bottom-actions .preset-trigger {flex-basis:122px}
+#presets>.head {margin-bottom:4px}
+#presets .presets-intro {margin-bottom:9px;font-size:13px;line-height:19px}
+#presets .preset-row {min-height:54px;padding:7px 4px;gap:11px}
+#presets .preset-row::before {left:49px}
+.preset-copy strong {font-size:14px;line-height:18px;font-weight:560}
+.preset-copy {gap:2px}
+.preset-copy>span {font-size:12px;line-height:16px}
+.preset-chevron {width:15px;height:15px}
+
+/* Address and categories share one pane; only the rows scroll on error. */
+.device:has(.site-picker,.preset-panel) #home {visibility:hidden}
+.device:has(.site-picker,.preset-panel) .chrome {top:0}
+.device .site-picker {padding:10px var(--inset) 14px;scrollbar-gutter:auto}
+.site-picker .head {margin-bottom:10px;flex:none}
+.site-address {display:flex;align-items:center;gap:9px}
+.site-picker .site-address input[type=text] {
+  min-width:0;height:40px;margin:0;padding:9px 11px;border-radius:11px;font-size:14px
+}
+.site-picker .site-address .primary {flex:none;min-width:94px;height:40px;padding:0 12px;font-size:13px;border-radius:11px}
+.device .site-picker .field-error {color:var(--danger);line-height:17px;margin:8px 0 0;overflow-wrap:anywhere;max-height:68px;overflow:auto}
+.site-picker #siteCategoryTitle {margin:16px 0 5px;line-height:20px;font-size:15px;letter-spacing:-.15px;font-weight:600}
+.site-picker .site-categories {padding:0 5px;margin-inline:-5px}
+.device .site-categories .preset-row {min-height:47px;padding:5px 5px;gap:11px;margin:0;border-radius:10px}
+.device .site-categories .preset-row+.preset-row::before {left:48px;right:5px}
+.device .site-categories .preset-mark {height:32px;width:32px}
+.site-categories .preset-copy {gap:1px}
+.site-categories .preset-copy>span {line-height:15px}
+.device .site-categories .series-choice {background:transparent}
+.device .site-categories .series-choice .preset-mark {background:#a9c7ff25;color:var(--action)}
+.device .series-choice.existing .preset-copy>span {color:var(--enabled)}
+.device .series-choice.existing .preset-chevron {width:15px;height:15px}
+
+/* Category picker. Keep its title and action bar aligned with the list. */
+.device .overlay.preset-panel {padding:17px var(--inset) 18px;scrollbar-gutter:auto}
+.preset-panel h3 {font-size:19px;margin-bottom:16px}
+.preset-panel .series-choice {padding:12px;gap:11px;margin-bottom:17px;border-radius:14px}
+.preset-panel .series-choice+.connection-intro {margin:0 0 8px;line-height:17px;font-size:13px}
+.preset-panel[data-kind=cinema] h3:has(+.connection-intro) {margin-bottom:8px}
+.preset-panel[data-kind=cinema] h3+.connection-intro {margin-bottom:12px;line-height:18px;font-size:13px}
+.device .preset-panel[data-kind=cinema]:not(:has(.series-choice)) .choice {min-height:37px;padding-block:8px}
+.preset-panel .items {padding:0;scrollbar-width:thin;border-radius:14px}
+.preset-panel .items:has(.choice) {background:#ffffff04}
+.device .preset-panel .choice {
+  min-height:42px;gap:12px;padding:9px 13px;font-size:14px;line-height:19px;
+  border:0;border-radius:0;overflow-wrap:anywhere
+}
+.preset-panel .choice+.choice::before {
+  content:"";position:absolute;inset:0 12px auto 42px;height:1px;background:var(--line)
+}
+.preset-panel .choice input {
+  appearance:none;-webkit-appearance:none;display:grid;place-items:center;flex:none;
+  width:17px;height:17px;margin:0;border-radius:5px;border:1px solid var(--edge)
+}
+.preset-panel .choice input:checked {background:var(--blue);border-color:transparent}
+.preset-panel .choice input:checked::before {
+  content:"";width:8px;height:4px;margin-top:-2px;transform:rotate(-45deg);
+  border-left:2px solid var(--on-action);border-bottom:2px solid var(--on-action)
+}
+.preset-panel .buttons {padding-top:14px}
+.preset-panel .empty-state {min-height:100%}
+
+/* Editor, including a locked multi-item draft. */
+.device #editor .head {margin-bottom:5px}
+#editor .settings-scroll {
+  margin-inline:-5px;padding:5px 5px 6px;scroll-padding-block:7px;
+  scrollbar-gutter:auto
+}
+#editor #editorLockNotice {margin:3px 0 4px;line-height:17px}
+#editor .hint {line-height:17px}
+#editor #editorScope {margin-bottom:11px}
+#editor .slot {margin-bottom:12px;border-radius:14px}
+#editor .time-row input {padding:6px 9px;min-height:37px;line-height:21px}
+#editor .daylight {margin:12px 2px 9px}
+#editor .ticks {font-size:11px}
+#editor .days button {font-weight:550}
+#editor .setting {margin:5px 0 10px;font-weight:550}
+#editor .budget {margin-bottom:9px}
+#editor .budget button {padding:8px 3px;font-size:13px;font-weight:500;min-height:35px}
+#editor .foot {flex:none}
+#editor .foot button {display:block;width:100%}
+#editor .common-summary {font-size:12px;line-height:16px}
+#editor #audioPanel .setting>span {display:flex;align-items:center;gap:4px}
+#editor #audioPanel button[title] {display:grid;place-items:center;padding:0;width:23px;height:23px;border-radius:50%}
+#editor #audioPanel button[title] svg {width:16px;height:16px}
+#editor #siteLimitNotice {font-size:12px;line-height:17px;margin-bottom:0}
+#editor #siteLimitNotice .header-link {margin-left:-6px}
+#editor:has(#draftPicker:not([hidden])) .divider {margin:8px 0}
+#editor:has(#draftPicker:not([hidden])) .slot {margin-bottom:8px}
+#editor:has(#draftPicker:not([hidden])) :is(#draftPicker,#editorScope,#budgetHint) {margin-bottom:7px}
+
+/* Modal sheets use an even inset on both sides, including with a scrollbar. */
+.device .dialog-shade {inset:0;border-radius:inherit;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.device .overlay.input-sheet {
+  inset-inline:18px;padding:21px 20px 20px;max-height:calc(100% - 76px);
+  border-radius:19px;scrollbar-gutter:auto;scrollbar-width:thin
+}
+.input-sheet>* {flex:none;overflow-wrap:anywhere}
+.device .input-sheet p {font-size:13px;line-height:19px}
+.device .input-sheet .field-error {font-size:12px;line-height:16px}
+.device .input-sheet input {font-size:15px;border-radius:11px;margin:5px 0 9px}
+.device .input-sheet h3 {font-size:19px;line-height:24px}
+.device .input-sheet .buttons {margin-top:10px}
+.device .input-sheet .buttons button {min-width:0;padding-inline:8px}
+@media (forced-colors:active) {
+  .preset-panel .choice input {appearance:auto}
+  .preset-panel .choice input:checked::before {display:none}
+}

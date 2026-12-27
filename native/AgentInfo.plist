@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>local.timeback.agent</string>
+	<key>CFBundleName</key>
+	<string>TimeBackAgent</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleVersion</key>
+	<string>12</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Time Back проверяет вкладки для ограничений сайтов и дневных лимитов. Правило «Сериалы» распознаёт серии по заголовку и адресу страницы на этом Mac. Адреса и заголовки не сохраняются.</string>
+</dict>
+</plist>

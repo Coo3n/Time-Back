@@ -1,0 +1,41 @@
+{
+  "manifest_version": 2,
+  "name": "Time Back for Safari",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "version": "0.1.0",
+  "description": "Учёт активного времени выбранных сайтов в Time Back.",
+  "permissions": [
+    "tabs",
+    "nativeMessaging",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "scripts": [
+      "pulse.js",
+      "enforcement.js",
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    "blocked.html"
+  ]
+}

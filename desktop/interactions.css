@@ -1,0 +1,115 @@
+/* Shared interaction states for both desktop shells. */
+.device {--lit:#b9d5ff17;--press:#c0dcff;--ease-out:cubic-bezier(.2,.8,.2,1)}
+:where(.device button, .device summary, .device .choice) {position:relative}
+.device :is(button,summary,label.choice,.overlay h3,.connection-intro) {
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+}
+.device :is(.back,.header-link,.nav-row,.item,.text-action,.connection-row,.choice,summary),
+#homeAdd,#homeNotice {border-radius:9px}
+.device :is(.choice,summary,select,.choice input) {cursor:pointer}
+.device :is(.items,.settings-scroll,.overlay,#todayList) {scrollbar-color:#586981 transparent}
+.device .preset-list::-webkit-scrollbar-thumb{background:#586981}
+.device :is(summary,select,.choice,button):focus-visible,
+.device .choice:has(input:focus-visible) {outline:2px solid #b2d6ff;outline-offset:-2px}
+.device :is(.primary,.days button:not(.unselected),.budget button.selected):focus-visible,
+#togglePower:focus-visible {outline-color:#244a76;outline-offset:-4px}
+.device :is(.switch,.chrome button):focus-visible {outline-offset:2px}
+.device :is(input:not([type=checkbox]),select):focus-visible {outline:2px solid #bdd5ff;outline-offset:1px}
+.device .choice input:focus-visible {outline:none}
+.device :is(input,select)[aria-invalid=true]:enabled {border-color:var(--danger)}
+.device .choice:has(input:checked) {background-color:#90b8ff0b}
+.device .header-link:disabled {text-decoration:none;color:var(--muted)}
+.device :is(button,select):disabled,.device .choice:has(input:disabled){cursor:default}
+.device button.primary:disabled,.device .slot .days button:disabled:not(.unselected){background:var(--action);color:var(--on-action)}
+.device .secondary:disabled,.device .budget button:not(.selected):disabled,.device .slot .days button.unselected:disabled {background:var(--raised)!important}
+.device .budget button.selected:disabled{background:var(--action)!important}
+
+/* A single clipped tint. No elements are inserted into labels or flex rows.
+   The window buttons keep their platform-specific glyphs and hit areas. */
+.device button:enabled:active {opacity:1}
+.device :is(button:enabled:not(.chrome button),summary,.choice:has(input:enabled))::after {
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:var(--press);opacity:0;
+}
+.device :is(.primary,.switch,.days button:not(.unselected),.budget button.selected),
+#togglePower,#home[data-sky]:not([data-sky=night]) :is(.icon-button,#calendarOpen,#commonRules) {
+  --press:#08234b;
+}
+.device :is(button:enabled:not(.chrome button),summary,.choice:has(input:enabled)):is(:active,[data-key-press])::after,
+.device .choice:has(input:enabled:active)::after {opacity:.115}
+.device .chrome button:enabled:active {filter:brightness(.8)}
+.device :is(input:not([type=checkbox]),select):enabled:active {box-shadow:inset 0 0 0 1px var(--blue)}
+
+@media (hover:hover) {
+  #home :is(.nav-row,#homeAdd,#homeNotice):enabled:hover,
+  .device :is(.back,.header-link,.text-action):enabled:hover,
+  .device summary:hover {background-color:var(--lit);text-decoration:none;color:var(--ink)}
+  #home .icon-button:enabled:hover,.device .row-remove:enabled:hover {background-color:#accbff25;color:var(--blue)}
+  #home #commonRules:enabled:hover {background:#bbdaff0f}
+  .device #home[data-sky]:not([data-sky=night]) #commonRules:enabled:hover {background:#fffaf022}
+  #home #calendarOpen:enabled:hover svg {transform:none}
+  #home .today-row:enabled:hover,.device .item:enabled:hover,
+  .device .settings-page button.connection-row:enabled:hover,.device .preset-row:enabled:hover,
+  .device .add-type-choice:enabled:hover,.device .overlay .choice:has(input:enabled):hover {
+    color:var(--ink);background-color:var(--lit)
+  }
+  .device .overlay .series-choice:enabled:hover {background-color:var(--raised)}
+  .device button:enabled:hover :is(.chevron,.preset-chevron), .device button.connection-row:enabled:hover>svg {color:var(--blue)}
+  #list .filters button:enabled:hover {background-color:var(--raised);color:var(--ink)}
+  #list .filters button.selected:enabled:hover {background-color:#4b6082}
+  .device .switch:enabled:hover {background-color:#93a5c5}
+  .device .switch[aria-checked=true]:enabled:hover {background-color:#cce0ff}
+  #editor .slot .days button:enabled:hover,#editor .budget button:enabled:hover {background-color:var(--selected)!important}
+  #editor .slot .days button:not(.unselected):enabled:hover,#editor .budget button.selected:enabled:hover {background-color:var(--ink)!important}
+  #editor #audioPanel button[title]:enabled:hover {color:var(--ink)!important;background-color:var(--lit);border-radius:50%}
+  #draftPicker:enabled:hover{background-color:var(--selected);border-color:var(--blue)}
+  .device :is(input:not([type=checkbox]),select):enabled:not([aria-invalid=true]):hover {border-color:var(--blue)}
+  #home #togglePower:enabled:hover,.device .primary:enabled:hover {background-color:#edf4ff;color:var(--on-action)}
+  #home :is(#lockAll,#emergency):enabled:hover,.device .secondary:enabled:hover {background-color:var(--selected);color:var(--ink)}
+  .device .target-menu-remove:enabled:hover,.device .preferences .network-restore:enabled:hover {background:#ff899d1c;color:var(--danger)}
+  .device .remove-sheet .danger:enabled:hover {background:#c03950}
+  body.native .device .chrome button:enabled:hover {box-shadow:inset 0 0 0 1.5px #0005}
+  .device .cal-day:enabled:hover {box-shadow:inset 0 0 0 1.5px #dce8ff99}
+  .device .cal-day[aria-pressed=true]:enabled:hover {box-shadow:inset 0 0 0 2px white,inset 0 0 0 4px #dce8ff30}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .device :is(button,summary,select,input,.choice) {
+    transition:background-color .14s var(--ease-out),color .14s var(--ease-out),box-shadow .14s var(--ease-out),border-color .14s var(--ease-out)
+  }
+  .device :is(.chevron,.preset-chevron,.connection-row>svg:last-child) {transition:color .14s var(--ease-out)}
+  .device .switch:before {transition:transform .17s var(--ease-out)}
+  .device :is(button:not(.chrome button),summary,.choice)::after {transition:opacity .14s var(--ease-out)}
+  .device :is(button:not(.chrome button),summary,.choice):is(:active,[data-key-press])::after,
+  .device .choice:has(input:active)::after {transition-duration:.035s}
+}
+
+/* Reserve space only inside the scrolling region. Action buttons stay put. */
+#home #todayList,#list>.items,#presets>.items,#editor .settings-scroll,.overlay>.items {
+  margin-bottom:var(--toast-space,0px);min-height:0;
+}
+.device .calendar-page {bottom:var(--toast-space,0px)}
+.device .overlay.input-sheet {
+  top:calc(50% - var(--toast-space,0px) / 2);
+  max-height:calc(100% - 76px - var(--toast-space,0px));
+}
+#toast {
+  --signal:#b4d2ff;--tint:#2e405e;
+  width:fit-content;max-width:calc(100% - 46px);margin-inline:auto;
+  left:0;right:0;align-items:center;gap:10px;padding:10px 15px 10px 12px;text-align:left;
+  color:var(--ink);font-size:13px;font-weight:500;line-height:18px;border-radius:15px;
+  background:linear-gradient(110deg,var(--tint),#252e40 85%);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--signal) 24%,transparent),0 4px 14px #02061a30;
+}
+#toast[data-tone=success]{--signal:#89ebc2;--tint:#204642}
+#toast[data-tone=error]{--signal:#ffb6ba;--tint:#55313f}
+#toast svg {
+  flex:none;width:20px;height:20px;padding:2px;color:var(--signal);border-radius:50%;stroke-width:2.6;
+  background:color-mix(in srgb,currentColor 14%,transparent);
+}
+#toast span{min-width:0;overflow-wrap:anywhere;max-height:144px;overflow:auto;scrollbar-width:thin}
+#toast:has([tabindex]) {pointer-events:auto}
+#toast span:focus-visible {outline:2px solid var(--signal);outline-offset:2px}
+@media (prefers-reduced-motion:no-preference) {
+  #toast {animation:timeback-toast .14s var(--ease-out)}
+}
+@keyframes timeback-toast {from{opacity:0}to{opacity:1}}

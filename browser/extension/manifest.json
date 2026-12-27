@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "Time Back",
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "version": "1.1.3",
+  "description": "Ограничения сайтов и сериалов по расписанию и дневному лимиту. Распознавание в браузере.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsyoZiUusId/ASi4OVwhOwN0P4XG/NR0meXJ+beaIpjGe3djlWI/JfQ8SWygSdLGugmEMUoQupgJXSjz2v1G6CpgxbZIqhS0YwrItbhXMh9Yw4QcjA8Ul7psvp4SzP3MOqflUtTwbThvKtG1gQ8ViABJ78wmuxDrQNK6ICjCxnOzqnEsEbiHjYysT4g7WEpN8/oC+1IlmFeq282L96oIjYnc3arzF/i+DxtVs/WlS6IO8voQVLt350yVj97LapRJCWsb3ZWycmfNS7DAa/nNZI3blZ8s1w6cp2wLSbP/R58lvHqIwb/DRk8Hcxj7OJ7e//8UFWyIJHwLQtzn6WsgUiQIDAQAB",
+  "permissions": [
+    "tabs",
+    "nativeMessaging",
+    "declarativeNetRequest",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png"
+    },
+    "default_title": "Time Back"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ]
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "blocked.html"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}

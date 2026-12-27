@@ -1,0 +1,130 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1170" height="208" viewBox="0 0 1170 208">
+ <defs>
+  <linearGradient id="morning" x1="0" x2=".12" y2="1">
+   <stop stop-color="#7ebce1"/><stop offset=".34" stop-color="#b2daed"/>
+   <stop offset=".65" stop-color="#ffe2b7"/><stop offset="1" stop-color="#ffab70"/>
+  </linearGradient>
+  <linearGradient id="day" x1="0" x2=".2" y2="1">
+   <stop stop-color="#63b3ee"/><stop offset=".41" stop-color="#8ecff4"/>
+   <stop offset=".72" stop-color="#cbebf7"/><stop offset="1" stop-color="#fbf3d9"/>
+  </linearGradient>
+  <linearGradient id="sunset" x1=".12" x2="0" y2="1">
+   <stop stop-color="#aea1db"/><stop offset=".29" stop-color="#f19d9f"/>
+   <stop offset=".58" stop-color="#ffac74"/><stop offset=".78" stop-color="#ffd18c"/>
+   <stop offset="1" stop-color="#e86770"/>
+  </linearGradient>
+  <radialGradient id="warm">
+   <stop stop-color="#fffdd5"/><stop offset=".25" stop-color="#fff5a8" stop-opacity=".85"/>
+   <stop offset=".64" stop-color="#ffda83" stop-opacity=".54"/><stop offset="1" stop-color="#ffc664" stop-opacity="0"/>
+  </radialGradient>
+  <radialGradient id="halo">
+   <stop stop-color="#fffef0"/><stop offset=".44" stop-color="#fff8d5" stop-opacity=".44"/>
+   <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="cloud" x1="0" x2="0" y2="1">
+   <stop stop-color="#ffffff"/><stop offset=".55" stop-color="#f8ffff"/>
+   <stop offset="1" stop-color="#d5e7f6"/>
+  </linearGradient>
+  <radialGradient id="haze">
+   <stop stop-color="#fff5de" stop-opacity=".92"/><stop offset="1" stop-color="#fff7df" stop-opacity="0"/>
+  </radialGradient>
+  <clipPath id="frame"><path d="M0 0H390V208H0Z"/></clipPath>
+  <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/></filter>
+  <g id="birds" fill="none" stroke="#293858" stroke-width="1.15" stroke-linecap="round">
+   <path d="M0 2Q5 1 7 5Q9 .5 15 0M19 11Q22 10 24 12Q26 9 29 9M-10 15Q-7 14 -6 16Q-4 13 -1 13"/>
+  </g>
+  <g id="cloudbank">
+   <path d="M0 32q8-5 18-4 2-6 10-6 2-9 13-9 4 0 8 2Q56-3 72 0q11 1 14 12 10-3 15 8 13-2 17 7 12 0 22 5Z"/>
+   <path opacity=".6" d="M-9 34q22-4 36-2l93 .5 27 2L58 35Zm59 4 82-2 13 2z"/>
+  </g>
+  <path id="pine" d="M0 0L-1.6 6 -1 5 -2.6 10 -1.6 9 -3.2 14 -2.1 13 -4 18 -2.3 17 -4.7 22 -2.8 21 -5 25 -0.5 24 -.5 29H.5V24L5 25 3 21 4.7 22 2.2 17 4 18 2 13 3.2 14 1.6 9 2.7 10 1.1 5 1.6 6Z"/>
+  <g id="copse">
+   <use href="#pine" transform="translate(0 1) scale(.74)"/>
+   <use href="#pine" transform="translate(5 6) scale(.48)"/>
+   <use href="#pine" transform="translate(9 -6) scale(1.05)"/>
+   <use href="#pine" transform="translate(14 4) scale(.63)"/>
+   <use href="#pine" transform="translate(19 -2) scale(.89)"/>
+   <use href="#pine" transform="translate(24 9) scale(.41)"/>
+  </g>
+  <path id="peaks" d="M22 179L115 151 129 154 145 151 172 158 187 155 201 161 215 160 229 166 248 156 255 157 270 146 282 135 288 137 294 130 315 144 360 133 390 121V208H0Z"/>
+  <path id="rock" d="M0 155L40 157 85 169 116 156 137 158 171 170 183 166 210 175 253 167 291 153 301 154 313 141 320 144 343 116 348 119 356 108 383 130 390 123V208H0Z"/>
+  <g id="snow">
+   <path d="M251 157L282 135 271 149 274 144 264 149zM288 137L294 130 300 135 295 133 292 140 293 135z"/>
+   <path opacity=".75" d="M320 144L343 116 348 119 356 108 348 127 344 131 347 121 341 125 332 140 333 133Z"/>
+   <path d="M326 139L343 116 339 126 340 122Z M348 119L356 108 354 114Z M356 108l8 13 -6-5 -2 6 -1-8Z"/>
+  </g>
+  <path id="hills" d="M0 141L32 155 63 160 96 165 118 177 144 173 159 175 168 174 189 181 211 178 221 177 244 179 273 164 280 164 303 158 314 156 338 144 348 143 390 119V208H0Z"/>
+  <g id="forest">
+   <path d="M0 155L34 168 65 171 121 187 150 178 185 183 211 178 278 167 311 169 348 153 390 143V208H0Z"/>
+   <use href="#copse" transform="translate(299 163) scale(.4)"/><use href="#copse" transform="translate(309 162) scale(.34)"/>
+   <use href="#copse" transform="translate(318 157) scale(.45)"/><use href="#copse" transform="translate(330 152) scale(.54)"/>
+   <use href="#copse" transform="translate(344 147) scale(.59)"/><use href="#copse" transform="translate(359 141) scale(.73)"/>
+   <use href="#copse" transform="translate(375 132) scale(.83)"/>
+  </g>
+  <g id="valley" fill="#141924">
+   <path filter="url(#grain)" opacity=".055" d="M0 0H390V199H0Z"/>
+   <path d="M0 173Q38 176 69 183T149 190T240 184Q293 179 312 173T390 165V208H0Z"/>
+   <use href="#copse" transform="translate(300 169) scale(.55)"/><use href="#copse" transform="translate(313 167) scale(.43)"/>
+   <use href="#copse" transform="translate(324 163) scale(.66)"/><use href="#copse" transform="translate(339 159) scale(.84)"/>
+   <use href="#copse" transform="translate(359 150) scale(1.14)"/><use href="#pine" transform="translate(388 108) scale(2.35)"/>
+   <use href="#copse" transform="translate(-10 152) scale(1.28)"/><use href="#copse" transform="translate(20 167) scale(.69)"/>
+   <use href="#copse" transform="translate(36 172) scale(.54)"/><use href="#copse" transform="translate(50 176) scale(.36)"/>
+  </g>
+ </defs>
+ <!-- Early sunlight above the mist. -->
+ <g clip-path="url(#frame)">
+  <path fill="url(#morning)" d="M0 0H390V208H0Z"/>
+  <circle cx="309" cy="99" r="118" fill="url(#warm)"/>
+  <g fill="#fffbed" opacity=".8">
+   <use href="#cloudbank" transform="translate(308 29) scale(.95 .6)"/>
+   <use href="#cloudbank" transform="translate(-53 15) scale(1 .8)" opacity=".68"/>
+   <path d="M235 50l65-2 64 1-41 2zM313 57l78-4v3zM28 52l-29-1v-3l140 1Z"/>
+  </g>
+  <path fill="#fff6cb" opacity=".4" d="M308 99 30 157l132-14zM309 99l-20 65-48 2zM309 99l8 44 31 16Z"/>
+  <circle cx="309" cy="99" r="25" fill="#fff4b1" opacity=".44"/>
+  <circle cx="309" cy="99" r="21" fill="#fffef0"/>
+  <path fill="#ffefcb" d="M232 119l55-4 63 3-76 2zm74-6 74-8 22 2z"/>
+  <use href="#birds" transform="translate(250 70) scale(.82)"/>
+  <use href="#peaks" fill="#ce9995"/><use href="#rock" fill="#8d7b91"/><use href="#snow" fill="#ffe1a8"/>
+  <use href="#hills" fill="#645f78"/>
+  <ellipse cx="92" cy="151" rx="199" ry="27" fill="url(#haze)"/>
+  <path fill="#ffe7c0" opacity=".62" d="M56 166l87 4 99-5-111 11zM139 178l133-11-97 13z"/>
+  <use href="#forest" fill="#36435a"/><use href="#valley"/>
+ </g>
+ <!-- High, clear sun and cool alpine shadows. -->
+ <g transform="translate(390)" clip-path="url(#frame)">
+  <path fill="url(#day)" d="M0 0H390V208H0Z"/>
+  <circle cx="289" cy="54" r="84" fill="url(#halo)"/>
+  <circle cx="289" cy="54" r="18" fill="#fffdea"/>
+  <g fill="url(#cloud)">
+   <use href="#cloudbank" transform="translate(275 58) scale(1.25 1.02)"/>
+   <use href="#cloudbank" transform="translate(218 84) scale(.72 .58)"/>
+   <use href="#cloudbank" transform="translate(-76 17) scale(1.19 .78)" opacity=".75"/>
+  </g>
+  <path fill="#fff" opacity=".65" d="M-4 54l126-6-52 5zm229-15 80-3-31 3zM260 108l122-10-47 8z"/>
+  <use href="#birds" transform="translate(255 60) scale(-.62 .62)"/>
+  <use href="#peaks" fill="#79accc"/><use href="#rock" fill="#467eaa"/><use href="#snow" fill="#f3faff"/>
+  <use href="#hills" fill="#335879"/>
+  <ellipse cx="110" cy="151" rx="184" ry="24" fill="url(#haze)" opacity=".72"/>
+  <use href="#forest" fill="#233d52"/><use href="#valley"/>
+ </g>
+ <!-- Last light on the snow. -->
+ <g transform="translate(780)" clip-path="url(#frame)">
+  <path fill="url(#sunset)" d="M0 0H390V208H0Z"/>
+  <circle cx="299" cy="125" r="108" fill="url(#warm)"/>
+  <circle cx="299" cy="125" r="23" fill="#fff9cd"/>
+  <g fill="#c77494" opacity=".54">
+   <use href="#cloudbank" transform="translate(279 40) scale(1.4 .42)"/>
+   <use href="#cloudbank" transform="translate(225 51) scale(.91 .25)"/>
+   <use href="#cloudbank" transform="translate(-75 36) scale(1.28 .47)"/>
+  </g>
+  <path fill="#ffce96" opacity=".87" d="M210 62l193-5-66 6zM269 67l89-2 39 2zM0 54l86 1-69 4H0zM224 121l109-8-45 8Z"/>
+  <path fill="#fa9873" d="M304 129l75-13 22 1zM315 122l89-14-19 6z"/>
+  <use href="#birds" transform="translate(245 82)"/>
+  <use href="#birds" transform="translate(280 76) scale(.6)"/>
+  <use href="#peaks" fill="#bd777a"/><use href="#rock" fill="#834e72"/><use href="#snow" fill="#ffbd82"/>
+  <use href="#hills" fill="#543f62"/>
+  <ellipse cx="110" cy="151" rx="180" ry="20" fill="url(#haze)" opacity=".58"/>
+  <use href="#forest" fill="#332e4e"/><use href="#valley"/>
+ </g>
+</svg>

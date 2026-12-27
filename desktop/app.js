@@ -1,0 +1,1367 @@
+'use strict';
+// Match the Windows title bar before pywebview finishes its first state request.
+if(typeof navigator!=='undefined'&&navigator.platform?.startsWith('Win')&&document.body?.dataset)document.body.dataset.platform='windows';
+let state=null, currentFilter='all',current=null,budget=30, iconCache=new Map(), loading=null;
+let requestId=0;const replies=new Map();
+window.nativeResponse=(id,response)=>{const p=replies.get(id);if(!p)return;replies.delete(id);clearTimeout(p.timer);response?.error?p.reject(new Error(response.error)):p.resolve(response)};
+function nativeTimeout(action){return action==='pickApps'?null:['connectSites','disconnectSites'].includes(action)?180000:15000}
+function nativeCall(action,payload={}){
+ if(window.pywebview?.api)return window.pywebview.api.call(action,payload).then(r=>{if(r?.error)throw Error(r.error);return r});
+ if(window.webkit?.messageHandlers?.timeback)return new Promise((resolve,reject)=>{let id=++requestId;const timeout=nativeTimeout(action);const timer=timeout===null?null:setTimeout(()=>{if(replies.has(id)){replies.delete(id);reject(Error('Приложение не отвечает'))}},timeout);replies.set(id,{resolve,reject,timer});window.webkit.messageHandlers.timeback.postMessage({id,action,payload})});
+ return Promise.reject(Error('Открой интерфейс через приложение Time Back'));
+}
+let toastTimer;
+function positionToast(){
+ const node=document.getElementById('toast'),panel=document.querySelector('.overlay')||document.querySelector('.screen.on');
+ if(!panel||!node.offsetHeight)return;
+ const bounds=node.parentElement.getBoundingClientRect(),height=node.offsetHeight;
+ const bottom=16,gap=8;
+ // The sheet stays centred if there's already room for the notification.
+ if(panel.matches('.input-sheet,.preferences')){
+  const needed=height+bottom+12;
+  const available=bounds.height-(panel.classList.contains('preferences')?32:0);
+  const deficit=panel.scrollHeight+2*needed-available;
+  panel.style.setProperty('--toast-space',Math.max(0,Math.min(needed,deficit))+'px');
+  node.style.bottom=Math.max(bottom,bounds.bottom-panel.getBoundingClientRect().bottom-12-height)+'px';
+  return;
+ }
+ const footer=panel.querySelector(':scope > :is(.buttons,.bottom-actions,.home-actions,.foot)');
+ const scroll=panel.querySelector(':scope > :is(.items,.settings-scroll,#todayList)');
+ const atEnd=scroll&&scroll.scrollTop>0&&scroll.scrollHeight-scroll.scrollTop-scroll.clientHeight<2;
+ const anchor=scroll?.querySelector(':focus-visible')||scroll?.querySelector('button:hover');
+ const inset=footer?.offsetHeight?gap:bottom;
+ panel.style.setProperty('--toast-space',height+gap+inset+'px');
+ const offset=footer?.offsetHeight?bounds.bottom-footer.getBoundingClientRect().top:0;
+ node.style.bottom=offset+inset+'px';
+ // Retain the visible end of a scrolled editor and the keyboard focus.
+ if(atEnd)scroll.scrollTop=scroll.scrollHeight;
+ else if(anchor&&anchor.getBoundingClientRect().bottom>scroll.getBoundingClientRect().bottom)
+  anchor.scrollIntoView({block:'nearest'});
+}
+function toast(text,tone='info'){
+ dismissToast();
+ const node=document.getElementById('toast'),icon=drawIcon('check'),copy=document.createElement('span');
+ if(tone!=='success')icon.querySelector('path').setAttribute('d',tone==='error'?'M12 5v9M12 18v.5':'M12 10v8M12 5v.5');
+ copy.textContent=text;
+ node.setAttribute('aria-live',tone==='error'?'assertive':'polite');
+ node.setAttribute('aria-atomic','true');
+ node.dataset.tone=tone;node.replaceChildren(icon,copy);node.style.display='flex';
+ positionToast();
+ const panel=document.querySelector('.overlay')||document.querySelector('.screen.on');
+ const footer=panel?.querySelector(':scope > :is(.buttons,.bottom-actions,.home-actions,.foot)');
+ // Home notices and connection state can change while a toast is visible.
+ node.resize=new ResizeObserver(()=>panel?.isConnected?positionToast():dismissToast());
+ node.resize.observe(footer||panel);
+ const resume=()=>{toastTimer=setTimeout(dismissToast,Math.max(3300,Math.min(9000,String(text).length*65)))};
+ if(copy.scrollHeight>copy.clientHeight){
+  copy.tabIndex=0;
+  copy.onmouseenter=copy.onfocus=()=>clearTimeout(toastTimer);
+  copy.onmouseleave=copy.onblur=()=>{clearTimeout(toastTimer);if(!copy.matches(':focus,:hover'))resume()};
+ }
+ resume();
+}
+function dismissToast(){
+ clearTimeout(toastTimer);
+ const node=document.getElementById('toast');
+ if(!node?.style.display||node.style.display==='none')return;
+ node.resize?.disconnect();node.resize=null;
+ node.style.display='none';
+ document.querySelectorAll('.overlay,.screen').forEach(panel=>panel.style.removeProperty('--toast-space'));
+}
+function show(id){dismissToast();closeAddMenu(false);document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));if(id==='list')renderList();if(id==='presets')renderPresets()}
+function effective(key){const r=state.rules,s=r.schedules?.[key]||r;return{start:s.start??r.start,end:s.end??r.end,days:s.days??r.days,scheduleMode:s.scheduleMode||'allow',extraSlots:s.extraSlots||[],scheduleEnabled:s.scheduleEnabled!==false,limitMinutes:s.limitMinutes||0,backgroundAudio:s.backgroundAudio??(key==='domain:youtube.com'||key?.endsWith('.youtube.com'))}}
+const knownSites={'youtube.com':['YouTube','youtube'],'discord.com':['Discord','discord'],'twitch.tv':['Twitch','twitch']};
+const seriesKey='category:series',seriesTitle='Сериалы на любых сайтах';
+function names(key){if(key===seriesKey)return'Сериалы';if(key==='common')return'Общие правила';let value=key.slice(key.indexOf(':')+1);return key.startsWith('app:')?(state.names[value]||value.split(/[\\/]/).pop().replace(/\.exe$/i,'')):(value==='*'?'Все сайты':knownSites[value]?.[0]||value)}
+function localDay(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function total(key){return state.usage?.date===localDay()?(state.usage.seconds?.[key]||0):0}
+function scheduleAllows(s,now=new Date()){
+ if(s.scheduleEnabled===false)return true;
+ const day=(now.getDay()+6)%7,t=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+ const inside=[s,...(s.extraSlots||[])].some(({start,end,days})=>start<end
+   ? days.includes(day)&&start<=t&&t<end
+   : days.includes(day)&&t>=start||days.includes((day+6)%7)&&t<end);
+ return s.scheduleMode==='block'?!inside:inside;
+}
+const dayMinutes=1440,weekMinutes=7*dayMinutes;
+function minuteOfDay(time){const [h,m]=time.split(':').map(Number);return h*60+m}
+function clockTime(minute){
+ const t=minute%dayMinutes;
+ return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+}
+// Civil minutes, Monday first. Keep Sunday night in the same union as Monday morning.
+function weeklyUnion(slots){
+ const ranges=[];
+ for(const {start,end,days} of slots){
+  const a=minuteOfDay(start),b=minuteOfDay(end)+(end<=start?dayMinutes:0);
+  for(const d of days){
+   const from=d*dayMinutes+a,to=d*dayMinutes+b;
+   ranges.push([from,Math.min(to,weekMinutes)]);
+   if(to>weekMinutes)ranges.push([0,to-weekMinutes]);
+  }
+ }
+ const merged=[];
+ for(const range of ranges.sort((a,b)=>a[0]-b[0])){
+  const last=merged.at(-1);
+  if(last&&range[0]<=last[1])last[1]=Math.max(last[1],range[1]);
+  else merged.push(range);
+ }
+ return merged;
+}
+// Convert legacy exclusions to access hours for display only. Preserve the original
+// schedule fields in editorValue unless the user chooses new hours.
+function accessHours(s){
+ const slots=[{start:s.start,end:s.end,days:s.days},...(s.extraSlots||[])];
+ if(s.scheduleMode!=='block'&&slots.length===1)return s.days.length?slots:[];
+ const union=weeklyUnion(slots),ranges=[];
+ if(s.scheduleMode==='block'){
+  let cursor=0;
+  for(const [a,b] of union){
+   if(cursor<a)ranges.push([cursor,a]);
+   cursor=b;
+  }
+  if(cursor<weekMinutes)ranges.push([cursor,weekMinutes]);
+ }else ranges.push(...union);
+ // Join Sunday night and Monday morning before grouping equal windows.
+ if(ranges.length>1&&ranges[0][0]===0&&ranges.at(-1)[1]===weekMinutes){
+  const first=ranges.shift();
+  ranges.at(-1)[1]+=first[1];
+ }
+ const groups=new Map();
+ function add(from,to){
+  const start=clockTime(from),end=clockTime(to),key=start+end;
+  if(!groups.has(key))groups.set(key,{start,end,days:[]});
+  groups.get(key).days.push(Math.floor(from/dayMinutes)%7);
+ }
+ for(let [from,to] of ranges){
+  // The format has no 24:00. Split full days at noon.
+  while(to-from>=dayMinutes){
+   const midnight=from-from%dayMinutes+dayMinutes;
+   if(from%dayMinutes===0){add(from,from+720);add(from+720,midnight)}
+   else add(from,midnight);
+   from=midnight;
+  }
+  if(from<to)add(from,to);
+ }
+ return [...groups.values()].map(slot=>({...slot,days:slot.days.sort((a,b)=>a-b)}));
+}
+function accessPeriod(slots){
+ if(!slots.length)return 'Всегда закрыто';
+ if(slots.length===1)return slots[0].start+'–'+slots[0].end;
+ const ranges=weeklyUnion(slots);
+ if(ranges.length===1&&ranges[0][1]===weekMinutes&&ranges[0][0]===0)return 'Всегда открыто';
+ const n=slots.length,tens=n%100;
+ return n+' '+(n%10===1&&tens!==11?'интервал':n%10>=2&&n%10<=4&&(tens<12||tens>14)?'интервала':'интервалов');
+}
+function scheduleSummary(s){
+ if(s.scheduleEnabled===false)return s.limitMinutes?s.limitMinutes+' мин/день':'Без расписания';
+ const period=accessPeriod(accessHours(s));
+ return period.startsWith('Всегда')?period:'Доступ · '+period;
+}
+function remaining(key){return Math.max(0,Math.ceil(effective(key).limitMinutes*60-total(key)))}
+function formatRemaining(seconds){
+ const t=Math.max(0,Math.ceil(seconds)),pad=n=>String(n).padStart(2,'0');
+ return (t>=3600?Math.floor(t/3600)+':':'')+pad(Math.floor(t/60)%60)+':'+pad(t%60);
+}
+function counterReady(){
+ const u=state.usage;
+ return state.backgroundReady && usageIsLive(u) && u.agentLive!==false && u.date===localDay() && !!u.seconds;
+}
+function tabIssue(){
+ const u=state.usage,access=u?.tabAccess||{},connected=u?.browsers||[];
+ if(state.platform!=='mac')return connected.length?'':'Нет расширения';
+ if(u?.browser&&!connected.includes(u.browser)&&['denied','unavailable'].includes(u.tabStatus))return 'Нет доступа';
+ if(connected.length||Object.values(access).some(v=>v==='ok'||v==='allowed'))return '';
+ if(Object.keys(access).length)return 'Нет доступа';
+ return u?.tabStatus==='checking'?'Подключение…':'Открой браузер';
+}
+function canShowRemaining(key){
+ if(key===seriesKey)return counterReady()&&!seriesIssue();
+ return counterReady()&&(!key.startsWith('domain:')||!state.rules.enabled||tabIssue()!=='Нет доступа'||!!state.usage.reasons?.[key]);
+}
+function displayRemaining(key){return canShowRemaining(key)?formatRemaining(remaining(key)):'—'}
+function accessWarning(){
+ const u=state.usage||{};
+ const denied=Object.keys(u.tabAccess||{}).filter(id=>['denied','unavailable'].includes(u.tabAccess[id])&&!u.browsers?.includes(id));
+ if(denied.length)return 'Нет доступа к вкладкам: '+denied.map(browserName).join(', ');
+ return tabIssue()==='Нет доступа'?'Разрешить доступ к вкладкам':'';
+}
+function keyList(){return[...(state.rules.series?[seriesKey]:[]),...state.rules.apps.map(id=>'app:'+id),...state.rules.domains.map(id=>'domain:'+id)]}
+function targetType(key){return key===seriesKey?'На любых сайтах':key.startsWith('app:')?'Приложение':'Сайт'}
+function targetLabels(keys){
+ // Include filtered-out targets so a name remains unambiguous in search results.
+ const seen=new Set(),duplicates=new Set();
+ for(const key of keyList()){
+  const name=names(key).toLowerCase();
+  if(seen.has(name))duplicates.add(name);
+  seen.add(name);
+ }
+ return keys.map(key=>{
+  const name=names(key);
+  return [key,name,duplicates.has(name.toLowerCase())?targetType(key):''];
+ });
+}
+function setTargetName(node,name,type){
+ if(!type){node.textContent=name;return}
+ const text=document.createElement('span'),kind=document.createElement('span');
+ text.textContent=name;kind.className='target-kind';kind.textContent=type;
+ node.append(text,kind);
+}
+function siteEnforcementIssue(){
+ if(!state.rules.domains.length)return '';
+ const guard=state.rules.vpnGuard&&state.backgroundReady&&state.systemSites?.browserStatus;
+ if(guard){
+  const results=Object.values(guard);
+  if(results.includes('unprotected'))return 'Не удалось защитить браузер';
+  if(results.some(v=>['failed','denied','unsupported','waiting'].includes(v)))return 'Проверь доступ к браузерам';
+  if(results.includes('checking'))return 'Проверяю доступ к вкладкам';
+  if(results.includes('ok')&&!siteConnectionReady())return 'Защищены только проверенные браузеры';
+ }
+ if(state.systemSites?.tunnelOverride)return 'VPN обходит блокировку сайтов';
+ if(state.systemSites?.conflict)return 'Другой прокси обходит блокировку сайтов';
+ if(!state.systemSites?.connected)return 'Блокировка сайтов не подключена';
+ if(!state.backgroundReady||!state.proxyReady)return 'Нет связи с блокировкой сайтов';
+ return '';
+}
+// BrowserGuard uses localized app names. The activity counter and extension use browser ids.
+function seriesBrowserId(name){
+ const token=name.toLowerCase();
+ if(/яндекс|yandex/.test(token))return 'yandex';
+ return ['safari','chrome','edge','chromium','brave','opera','vivaldi'].find(id=>token.includes(id))||token;
+}
+function seriesIssue(){
+ const r=state.rules,u=state.usage||{},s=effective(seriesKey);
+ if(!r.enabled||(r.pauseUntil||0)>Date.now()/1000||!s.scheduleEnabled&&!s.limitMinutes)return '';
+ if(!state.backgroundReady||!usageIsLive(u))return 'Нет связи';
+ const connected=u.seriesBrowsers||[];
+ if(state.platform==='windows'){
+  const active=['chrome','edge'].includes(u.browser)?u.browser:null;
+  const matches=id=>active?id===active:['chrome','edge'].includes(id);
+  if(connected.some(matches))return '';
+  return u.browsers?.some(matches)?'Обнови расширение':'Нужно расширение';
+ }
+ const statuses=Object.entries(state.systemSites?.browserStatus||{})
+  .filter(([name])=>!connected.includes(seriesBrowserId(name))).map(([,value])=>value);
+ if(s.limitMinutes){
+  for(const [id,value] of Object.entries(u.tabAccess||{}))if(!connected.includes(id))statuses.push(value);
+  if(u.browser&&!connected.includes(u.browser)&&u.tabStatus)statuses.push(u.tabStatus);
+ }
+ if(statuses.includes('denied'))return 'Нет доступа к вкладкам';
+ if(statuses.some(v=>['failed','unavailable','waiting','unprotected','unsupported'].includes(v)))return 'Проверь браузеры';
+ return statuses.includes('checking')?'Проверяю доступ…':'';
+}
+function statusFor(key){
+ const s=effective(key),site=key.startsWith('domain:');
+ if(!state.rules.enabled)return 'Выключено';
+ if((state.rules.pauseUntil||0)>Date.now()/1000)return 'Экстренная пауза';
+ if(!state.backgroundReady||s.limitMinutes&&!counterReady())return 'Нет связи';
+ if(key===seriesKey){const issue=seriesIssue();if(issue)return issue}
+ if(!s.limitMinutes&&site&&siteEnforcementIssue())return siteEnforcementIssue();
+ const left=state.systemSites?.countdowns?.[key];
+ if(left>0)return 'До закрытия '+formatRemaining(left);
+ if(!scheduleAllows(s))return 'Блокировка по расписанию';
+ if(!s.limitMinutes)return s.scheduleEnabled?'По расписанию':'Без ограничений';
+ if(remaining(key)===0)return 'Лимит исчерпан';
+ const reason=state.usage.reasons?.[key];
+ if(reason)return {audio:'Звук в фоне',tab:'Активная вкладка',app:'Активно'}[reason]||'Активно';
+ if(site&&tabIssue())return tabIssue();
+ return 'На паузе';
+}
+function usageIsLive(usage,now=Date.now()/1000){return Number.isFinite(usage?.updated)&&now>=usage.updated&&now-usage.updated<5}
+function refresh(){
+ // An explicit refresh after a save must read a snapshot taken after that save.
+ if(loading)return loading.then(refresh);
+ loading=readState().finally(()=>{loading=null});
+ return loading;
+}
+async function readState(){
+ try{state=await nativeCall('state')}
+ catch(error){
+  if(!state){setText(document.getElementById('todayList'),error.message);return}
+  state={...state,backgroundReady:false,backgroundMessage:error.message,usage:{}};
+ }
+ if(document.body?.dataset && document.body.dataset.platform!==state.platform)document.body.dataset.platform=state.platform;
+ if(!usageIsLive(state.usage))state.usage={active:[],browsers:[],reasons:{}};
+ renderHome();updateConnectionStatus();
+ if(document.getElementById('list').classList.contains('on'))renderList();
+ if(document.getElementById('editor').classList.contains('on')){
+  updateSiteLimitNotice();configureEditorState();updateBudgetHint();
+ }
+}
+const todayRows=new Map();
+let todaySignature='';
+function todayRow([key,name,type]){
+ const row=button('','today-row',()=>edit(key,'home'));
+ const span=(css,parent,text='')=>{
+  const el=document.createElement('span');el.className=css;el.textContent=text;parent.append(el);return el;
+ };
+ const picture=span('appicon',row,names(key).slice(0,1).toUpperCase());
+ picture.setAttribute('aria-hidden','true');
+ const copy=span('today-copy',row),left=span('today-left',copy);
+ setTargetName(span('today-name',left),name,type);
+ const status=span('today-status',left),label=span('today-label',status);
+ const right=span('today-right',copy),value=span('today-value',right),detail=span('today-detail',right);
+ span('chevron',copy,'›').setAttribute('aria-hidden','true');
+ todayRows.set(key,{row,status,label,value,detail,picture});
+ return row;
+}
+function ruleLabel(key,scope,status,value,detail){
+ const action=state.locked?'Посмотреть':'Настроить';
+ return [names(key),targetType(key),scope,action+' расписание и таймер',status,value,detail].filter(Boolean).join('. ');
+}
+let locking=false,toggling=false,lockError='';
+async function lockAll(){
+ if(!state||locking||toggling||state.locked||document.getElementById('lockAll').disabled)return;
+ locking=true;lockError='';
+ try{
+  const action=state.rules.enabled?'Закрепить':'Включить и закрепить';
+  if(!await confirmDialog('Закрепить правила?','Отключить или изменить их можно будет после перезагрузки.',action))return;
+  renderHome();
+  const result=await nativeCall('lock');
+  await refresh();
+  if(result?.notice)toast(result.notice);
+ }catch(e){lockError=e.message}
+ finally{locking=false;renderHome()}
+}
+function renderSchedule(s){
+ const enabled=s.scheduleEnabled,limited=s.limitMinutes>0;
+ const slots=enabled?accessHours(s):[],single=slots.length===1;
+ const period=enabled?accessPeriod(slots):limited?s.limitMinutes+' мин в день':'Без ограничений';
+ const days=single?[...new Set(slots[0].days)].sort().join(''):'';
+ let detail=!single?(slots.length>1&&!period.startsWith('Всегда')?'Часы доступа':state.locked?'Посмотреть правила':'Настроить'):
+  days==='0123456'?'Каждый день':days==='01234'?'По будням':days==='56'?'По выходным':
+  [...days].map(day=>['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][day]).join(', ');
+ if(enabled&&limited)detail=(!single?'':detail+' · ')+s.limitMinutes+' мин в день';
+ setText(document.getElementById('commonTitle'),enabled?'Часы доступа':'Общие правила');
+ const hours=document.getElementById('commonHours');
+ if(!single)setText(hours,period);
+ else if(hours.textContent!==period||!hours.firstElementChild){
+  const dash=document.createElement('span');
+  dash.textContent='–';
+  hours.replaceChildren(slots[0].start,dash,slots[0].end);
+ }
+ setText(document.getElementById('commonDays'),detail);
+ hours.classList.toggle('summary',!single);
+}
+function renderHome(){
+ setSky();
+ const r=state.rules,keys=keyList(),hasLimit=keys.some(k=>effective(k).limitMinutes>0);
+ const paused=(r.pauseUntil||0)>Date.now()/1000;
+ const workerDown=state.platform==='mac'&&r.domains.length>0&&(!state.proxyReady||!usageIsLive(state.usage));
+ const failed=!state.backgroundReady||workerDown||hasLimit&&!counterReady()||r.series&&!usageIsLive(state.usage);
+ const power=document.getElementById('lockAll');
+ const toggle=document.getElementById('togglePower');
+ toggle.hidden=!!state.locked;
+ // Even with a failed service or an empty list, turning off must stay available.
+ toggle.disabled=!!state.locked||locking||toggling||(!r.enabled&&!keys.length);
+ setText(document.getElementById('toggleTitle'),toggling?'Подожди…':r.enabled?'Выключить ограничения':'Включить ограничения');
+ toggle.setAttribute('aria-label',r.enabled?'Выключить ограничения':'Включить без закрепления');
+ power.disabled=!!state.locked||locking||toggling||!keys.length||failed;
+ power.hidden=!!state.locked;
+ const label=r.enabled?'Закрепить до перезагрузки':'Включить и закрепить до перезагрузки';
+ power.title=label;power.setAttribute('aria-label',label);
+ const hint=document.getElementById('lockHint');
+ setText(hint,state.locked?'Закреплено до перезагрузки':lockError||(r.enabled?'Ограничения включены':'Ограничения выключены'));
+ hint.hidden=!state.locked&&!lockError;
+ document.querySelectorAll('#home .nav-row,#home .icon-button,#calendarOpen,#commonRules').forEach(b=>b.disabled=false);
+ document.getElementById('calendarOpen').hidden=state.platform!=='mac';
+ document.getElementById('homeAdd').disabled=!!state.locked&&state.platform!=='mac';
+ renderSchedule(effective('common'));
+ const pause=document.getElementById('emergency');
+ pause.hidden=!state.locked;pause.disabled=!state.emergencyAvailable;
+ setText(pause,paused?'Пауза до '+new Date(r.pauseUntil*1000).toTimeString().slice(0,5):state.emergencyAvailable?'Пауза на 15 мин':'Пауза сегодня использована');
+ const notice=document.getElementById('homeNotice');
+ const issue=r.enabled&&!paused?siteEnforcementIssue():'';
+ const missing=r.enabled&&keys.some(k=>k.startsWith('domain:')&&effective(k).limitMinutes)?accessWarning():'';
+ const serviceError=state.backgroundMessage&&state.backgroundMessage!=='Работает в фоне'?state.backgroundMessage:'';
+ const message=failed?serviceError||(workerDown?'Нет связи с блокировкой сайтов':'Нет связи со счётчиком'):issue||serviceError||missing;
+ hint.classList.toggle('active',!!(r.enabled&&keys.length&&!paused&&!failed&&!message&&!lockError));
+ notice.hidden=!message;setText(notice,message||'');
+ notice.onclick=failed?showSettings:issue?showBrowserSettings:serviceError?showSettings:missing?()=>showCounters(null):()=>edit('common','home');
+ const list=document.getElementById('todayList');
+ const labels=targetLabels(keys),signature=JSON.stringify(labels);
+ if(signature!==todaySignature){
+  todaySignature=signature;todayRows.clear();
+  list.replaceChildren(...labels.map(todayRow));
+  for(const [key,n] of todayRows)icon(key,n.picture);
+  if(!keys.length){
+   const empty=emptyState('Список пока пуст','Нажми +, чтобы добавить сайт или приложение.','');
+   empty.querySelector('.empty-mark').remove();
+   list.append(empty);
+  }
+ }
+ for(const [key,n] of todayRows){
+  const s=effective(key),label=statusFor(key);
+  const inherited=!r.schedules?.[key],scope=inherited?'Общие правила':'Личные правила';
+  n.row.classList.toggle('inherited',inherited);
+  n.status.hidden=key!==seriesKey&&!state.systemSites?.countdowns?.[key]&&(!s.limitMinutes||['Выключено','По расписанию','Блокировка по расписанию','На паузе'].includes(label));
+  const kind={'Звук в фоне':'audio','Активная вкладка':'play','Активно':'play'}[label]||'';
+  if(n.status.dataset.kind!==kind){
+   n.status.dataset.kind=kind;n.row.classList.toggle('counting',!!kind);
+   n.status.querySelector('svg')?.remove();
+   if(kind)n.status.prepend(drawIcon(kind));
+  }
+  setText(n.label,key===seriesKey&&['По расписанию','На паузе'].includes(label)?'На любых сайтах':label);
+  const value=s.limitMinutes?displayRemaining(key):inherited?'':s.scheduleEnabled?accessPeriod(accessHours(s)):'Без ограничений';
+  const detail=s.limitMinutes?'из '+s.limitMinutes+' мин':'';
+  n.value.parentElement.hidden=!value;
+  setText(n.value,value);
+  n.value.setAttribute('role',s.limitMinutes?'timer':'presentation');
+  n.value.classList.toggle('hours',!s.limitMinutes);
+  n.detail.hidden=!detail;
+  setText(n.detail,detail);
+  n.row.setAttribute('aria-label',ruleLabel(key,scope,label,inherited&&!s.limitMinutes?'':value,s.limitMinutes?'из '+s.limitMinutes+' мин':''));
+ }
+}
+function firstGuardSetup(){
+ return state.platform==='mac'&&!state.rules.enabled&&state.rules.domains.length&&state.rules.vpnGuard==null;
+}
+const guardExplanation='Time Back проверяет адреса вкладок и заменяет запрещённые страницы. Если проверить вкладки нельзя, на время блокировки он скрывает браузер. Разреши управление браузерами в macOS.';
+async function togglePower(){
+ if(!state||state.locked||toggling||locking)return;
+ const enabled=!state.rules.enabled;
+ if(enabled&&!keyList().length)return toast('Сначала добавь сайт или приложение');
+ toggling=true;lockError='';renderHome();
+ try{
+  if(firstGuardSetup()){
+   const protect=await confirmDialog('Включить защиту от VPN?',guardExplanation,'Включить','Без защиты');
+   if(protect===null)return;
+   await nativeCall('vpnGuard',{enabled:protect});
+  }
+  const result=await nativeCall('toggle',{enabled});
+  await refresh();
+  if(result?.notice)toast(result.notice);
+ }catch(e){await refresh();toast(e.message,'error')}
+ finally{toggling=false;renderHome()}
+}
+// Keep cinema icons local even on launch, before anyone has opened the catalog.
+const cinemaSites=['kinopoisk.ru','ivi.ru','okko.tv','wink.ru','more.tv','start.ru','premier.one','kion.ru','amediateka.ru','netflix.com'];
+function siteCovered(host,domains){
+ return domains.some(rule=>{
+  const domain=rule.replace(/^\*\./,'');
+  return domain==='*'||host===domain||host.endsWith('.'+domain);
+ });
+}
+async function icon(key,container){
+ if(key===seriesKey){container.replaceChildren(drawIcon('series'));container.classList.add('series-mark');return}
+ if(key.startsWith('domain:')&&siteCovered(key.slice(7).toLowerCase(),cinemaSites)){
+  container.textContent=key.slice(7).replace(/^\*\./,'').slice(0,1).toUpperCase();return;
+ }
+ const local=key.startsWith('domain:')&&knownSites[key.slice(7)]?.[1];
+ if(!iconCache.has(key))iconCache.set(key,local?Promise.resolve('assets/'+local+'.svg'):
+  nativeCall('icon',{key}).then(result=>result.data).catch(()=>null));
+ const image=await iconCache.get(key);
+ if(image&&container.isConnected){let img=document.createElement('img');img.src=image;img.alt='';container.replaceChildren(img)}
+}
+let listSignature='', rowNodes=new Map();
+function emptyState(title,copy,mark='◎'){let box=document.createElement('div');box.className='empty-state';let badge=document.createElement('span');badge.className='empty-mark';badge.textContent=mark;let heading=document.createElement('h3');heading.textContent=title;let sub=document.createElement('p');sub.textContent=copy;box.append(badge,heading,sub);return box}
+function setText(node,value){if(node.textContent!==value)node.textContent=value}
+function renderList(){
+ if(!state)return;
+ document.querySelector('.preset-trigger').hidden=currentFilter!=='all';
+ const add=document.getElementById('addButton');
+ add.disabled=!!state.locked&&state.platform!=='mac';
+ document.querySelector('.preset-trigger').disabled=add.disabled;
+ add.setAttribute('aria-haspopup',currentFilter==='all'?'menu':'dialog');if(currentFilter!=='all')add.removeAttribute('aria-expanded');
+ setText(document.getElementById('addButton'),currentFilter==='site'?'Добавить сайт':currentFilter==='app'?'Добавить приложение':'Добавить');
+ document.getElementById('searchInput').placeholder=currentFilter==='site'?'Найти сайт':currentFilter==='app'?'Найти приложение':'Найти приложение или сайт';
+ const query=document.getElementById('searchInput').value.toLowerCase().trim();
+ const all=keyList();
+ const keys=all.filter(k=>(currentFilter==='all'||k.startsWith('app:')===(currentFilter==='app'))&&((k===seriesKey?seriesTitle:names(k)).toLowerCase().includes(query)||k.toLowerCase().includes(query)));
+ document.querySelectorAll('[data-filter]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.filter===currentFilter));let type=b.dataset.filter,n=type==='all'?all.length:type==='app'?state.rules.apps.length:all.length-state.rules.apps.length;setText(b,({all:'Все',app:'Приложения',site:'Сайты'}[type])+' · '+n)});
+ const labels=targetLabels(keys),signature=JSON.stringify(labels);
+ const list=document.querySelector('#list .items');
+ if(signature!==listSignature){
+  listSignature=signature;list.replaceChildren();rowNodes.clear();
+  if(!keys.length)list.append(emptyState(query?'Ничего не найдено':currentFilter==='site'?'Сайтов пока нет':currentFilter==='app'?'Приложений пока нет':'Больше времени для себя',query?'Попробуй другое название':currentFilter==='site'?'Добавь адрес сайта, который хочешь ограничить.':currentFilter==='app'?'Добавь приложение или игру.':'Добавь то, на что хочешь тратить меньше времени.',query?'⌕':'◷'));
+  for(const [key,label,type] of labels){
+   let wrapper=document.createElement('div');wrapper.className='target-row';
+   let row=document.createElement('button');row.className='item';row.onclick=()=>edit(key);
+   const remove=button('','row-remove',event=>targetMenu(key,event.currentTarget));remove.append(drawIcon('more'));remove.setAttribute('aria-label','Действия: '+names(key));
+   let picture=document.createElement('span');picture.className='appicon';picture.textContent=key.startsWith('domain:')?'◎':names(key).slice(0,1);
+   let text=document.createElement('span');text.style.minWidth='0';let name=document.createElement('span');name.className='name';setTargetName(name,label,type);name.style.wordBreak='break-word';
+   let sub=document.createElement('div');sub.className='sub';let track=document.createElement('div');track.className='track';let fill=document.createElement('span');track.append(fill);text.append(name,sub,track);
+   let right=document.createElement('span');right.className='remaining';right.style.flexShrink='0';let value=document.createElement('span'),detail=document.createElement('small');right.append(value,detail);
+   row.append(picture,text,right);wrapper.append(row,remove);list.append(wrapper);rowNodes.set(key,{row,sub,track,fill,right,value,detail,remove});icon(key,picture);
+  }
+ }
+ for(const key of keys){const n=rowNodes.get(key),s=effective(key),personal=!!state.rules.schedules?.[key],scope=personal?'Личные правила':'Общие правила';
+  setText(n.sub,statusFor(key));n.track.hidden=!s.limitMinutes;n.remove.disabled=!!state.locked;n.remove.title=state.locked?'Правила закреплены до перезагрузки':'Действия';
+  if(s.limitMinutes){setText(n.value,displayRemaining(key));setText(n.detail,(personal?'Личные':'Общие')+' · '+s.limitMinutes+' мин');n.detail.hidden=false;n.track.hidden=!canShowRemaining(key);n.fill.style.width=Math.max(0,100-total(key)/(s.limitMinutes*60)*100)+'%';n.right.style.fontSize=''}
+  else{setText(n.value,personal?scheduleSummary(s).split(' · ').at(-1):scope);n.detail.hidden=false;setText(n.detail,personal?scope:'Расписание и таймер');n.right.style.fontSize='12px'}
+  n.row.setAttribute('aria-label',ruleLabel(key,scope,n.sub.textContent,personal||s.limitMinutes?n.value.textContent:'',s.limitMinutes?'из '+s.limitMinutes+' мин':''));
+ }
+}
+
+function setFilter(b){closeAddMenu(false);currentFilter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-pressed',String(x===b))});listSignature='';renderList()}function filter(){listSignature='';renderList()}
+function setSwitch(button,value){button.setAttribute('aria-checked',String(value))}function toggleSwitch(button){setSwitch(button,button.getAttribute('aria-checked')!=='true')}function toggleSection(button,id){toggleSwitch(button);document.getElementById(id).hidden=button.getAttribute('aria-checked')!=='true';if(id==='budgetPanel')document.getElementById('audioPanel').style.display=current?.startsWith('domain:')&&button.getAttribute('aria-checked')==='true'?'block':'none';updateSiteLimitNotice()}
+let editorSource=null,initialSlot='',specialSchedule=false;
+let editorOrigin='list',editorTrigger=null,addition=null;
+function originalHours(key){
+ const source=addition?.windows[key]||state.rules.schedules?.[key]||state.rules;
+ const {start,end,days,scheduleEnabled}=source;
+ const hours={start,end,days,scheduleEnabled:scheduleEnabled!==false};
+ for(const field of ['scheduleMode','extraSlots'])if(source[field]!=null)hours[field]=source[field];
+ return hours;
+}
+function showSchedule(slots){
+ specialSchedule=slots.length!==1;
+ const info=document.getElementById('scheduleInfo'),preview=document.getElementById('accessPreview');
+ info.hidden=!specialSchedule;
+ document.getElementById('scheduleFields').hidden=specialSchedule;
+ preview.open=false;
+ if(specialSchedule){
+  const period=accessPeriod(slots);
+  preview.hidden=period.startsWith('Всегда');
+  setText(document.getElementById('scheduleExplanation'),preview.hidden?period+'.':
+   'Сохранено несколько интервалов.');
+  setText(document.getElementById('accessTimes'),slots.map(({start,end,days})=>
+   start+'–'+end+' · '+days.map(d=>['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][d]).join(', ')).join('\n'));
+  return;
+ }
+ const [slot]=slots;
+ document.querySelectorAll('.time-row input').forEach((input,i)=>{
+  input.value=i?slot.end:slot.start;
+  input.oninput=updateEditorScheduleHint;
+ });
+ document.querySelectorAll('.days button').forEach((b,i)=>{
+  const selected=slot.days.includes(i);
+  b.classList.toggle('unselected',!selected);b.setAttribute('aria-pressed',String(selected));
+  b.onclick=()=>{b.classList.toggle('unselected');b.setAttribute('aria-pressed',String(!b.classList.contains('unselected')));updateEditorScheduleHint()};
+ });
+ updateEditorScheduleHint();
+}
+function replaceSchedule(){
+ if(editorReadOnly()||editorSaving)return;
+ showSchedule([{start:'19:30',end:'20:00',days:[0,1,2,3,4,5,6]}]);
+ document.querySelector('#slots input').focus();
+}
+function readSlot(){
+ const [start,end]=document.querySelectorAll('.time-row input');
+ const days=[...document.querySelectorAll('.days button')].flatMap((b,i)=>b.classList.contains('unselected')?[]:[i]);
+ return {start:start.value,end:end.value,days};
+}
+function returnFromEditor(){
+ addition=null;
+ show(editorOrigin);
+ if(editorTrigger?.isConnected)editorTrigger.focus({preventScroll:true});
+}
+function editorReadOnly(){
+ return !!state.locked&&!addition;
+}
+function beginAddition(draft,origin){
+ addition={...draft,windows:{}};
+ const picker=document.getElementById('draftPicker');
+ picker.replaceChildren(...draft.keys.map((key,i)=>{
+  const option=document.createElement('option');
+  option.value=key;
+  option.textContent=(i+1)+' из '+draft.keys.length+' · '+(draft.names?.[key]||names(key));
+  return option;
+ }));
+ edit(draft.keys[0],origin);
+}
+function keepDraft(){
+ if(!validEditor())return false;
+ if(editorDirty())addition.windows[current]=editorValue();
+ return true;
+}
+function switchDraft(picker){
+ if(!addition||editorSaving||!keepDraft()){picker.value=current;return}
+ const trigger=editorTrigger;
+ edit(picker.value,editorOrigin);
+ editorTrigger=trigger;
+ picker.focus();
+}
+function updateBudgetHint(){
+ const hint=current==='common'?'Лимит для каждого элемента отдельно.':
+  !counterReady()?'Остаток недоступен. Проверь фоновую службу.':
+  current===seriesKey&&seriesIssue()?'Остаток недоступен. '+seriesIssue()+'.':
+  !canShowRemaining(current)?'Остаток недоступен. Проверь доступ к вкладкам.':
+  'Сегодня осталось '+formatRemaining(budget*60-total(current));
+ setText(document.getElementById('budgetHint'),hint);
+}
+function jumpToBudget(){
+ const toggle=document.getElementById('budgetSwitch');
+ const target=toggle.disabled?document.getElementById('budgetHeading'):toggle;
+ target.scrollIntoView({block:'center'});
+ target.focus({preventScroll:true});
+}
+function edit(key,origin=key==='common'?'home':'list'){
+ if(!state)return;
+ editorOrigin=origin;editorTrigger=document.activeElement;
+ current=key;const s=addition?.windows[key]||effective(key);budget=s.limitMinutes||30;
+ const picker=document.getElementById('draftPicker');
+ picker.hidden=!addition||addition.keys.length<2;
+ if(addition)picker.value=key;
+ editorSource=originalHours(key);
+ const title=document.getElementById('editorTitle');
+ title.textContent=title.title=picker.hidden?(key===seriesKey?names(key):addition?.names?.[key]||names(key)):'Новые правила';
+ setText(document.getElementById('editorScope'),key===seriesKey?'Часы и лимит общие для всех сериалов.':addition?
+  (picker.hidden?'':'Выбери, что настроить отдельно.'):
+  key==='common'?'Для всех без личного расписания.':
+  state.locked?targetType(key)+(state.rules.schedules?.[key]?' · Личные правила':' · Общие правила'):
+  state.rules.schedules?.[key]?'Личные правила':'Общие правила');
+ document.getElementById('editorScope').hidden=key!==seriesKey&&!!addition&&picker.hidden;
+ const toggles=document.querySelectorAll('#editor .switch');
+ setSwitch(toggles[0],s.scheduleEnabled);setSwitch(toggles[1],s.limitMinutes>0);setSwitch(toggles[2],s.backgroundAudio);
+ document.getElementById('budgetPanel').hidden=!s.limitMinutes;
+ document.getElementById('hoursPanel').hidden=!s.scheduleEnabled;
+ document.getElementById('audioPanel').style.display=key.startsWith('domain:')&&s.limitMinutes?'block':'none';
+ showSchedule(accessHours(s));
+ initialSlot=specialSchedule?'':JSON.stringify(readSlot());
+ const options=document.querySelectorAll('.budget button');
+ const index=[15,30,60].indexOf(budget);
+ options[3].textContent=index<0?budget+' мин':'Свой';
+ setBudget(options[index<0?3:index],budget);
+
+ const common=effective('common');
+ document.getElementById('commonSummary').textContent=scheduleSummary(common)+(common.limitMinutes&&common.scheduleEnabled?' · '+common.limitMinutes+' мин/день':'');
+ editorBaseline=JSON.stringify(editorValue());configureEditorState();show('editor');
+ document.querySelector('.settings-scroll').scrollTop=0;
+ document.querySelector('#editor .back').focus?.();
+ updateSiteLimitNotice();
+}
+function setBudget(button,n){
+ budget=n;
+ document.querySelectorAll('.budget button').forEach(b=>{
+  b.classList.toggle('selected',b===button);
+  b.setAttribute('aria-pressed',String(b===button));
+ });
+ updateBudgetHint();
+}
+async function customBudget(button){let value=await inputDialog('Лимит в день','От 1 до 1440 минут',String(budget),'number');if(value!==null){let n=Number(value);if(!Number.isInteger(n)||n<1||n>1440)return toast('Укажи от 1 до 1440 минут','error');button.textContent=n+' мин';setBudget(button,n)}}
+let editorBaseline=null,editorSaving=false;
+function editorValue(){
+ const switches=document.querySelectorAll('#editor .switch'),scheduleEnabled=switches[0].getAttribute('aria-checked')==='true';
+ const slot=specialSchedule?null:readSlot();
+ // A timer change preserves legacy hours, including omitted mode and the original day order.
+ const source=editorSource||originalHours(current);
+ const edited=scheduleEnabled&&slot&&(!source.scheduleEnabled||JSON.stringify(slot)!==initialSlot);
+ const schedule=edited?{...slot,extraSlots:[],scheduleMode:'allow'}:source;
+ let value={...schedule,scheduleEnabled,
+   limitMinutes:switches[1].getAttribute('aria-checked')==='true'?budget:0,backgroundAudio:switches[2].getAttribute('aria-checked')==='true'};
+ if(current==='common'){if(state.rules.backgroundAudio===undefined)delete value.backgroundAudio;else value.backgroundAudio=state.rules.backgroundAudio}
+ if(current===seriesKey)delete value.backgroundAudio;
+ return value;
+}
+function editorDirty(){return editorBaseline!==null&&JSON.stringify(editorValue())!==editorBaseline}
+function configureEditorState(){
+ const locked=editorReadOnly();
+ document.querySelectorAll('#editor input, #editor .switch, #hoursPanel button, #editor .budget button, #draftPicker').forEach(e=>e.disabled=locked||editorSaving);
+ const save=document.querySelector('#editor .header-link');
+ setText(save,locked?'Готово':addition?addition.keys.length>1?'Закрепить все':'Закрепить':'Сохранить');
+ save.disabled=editorSaving;
+ const reset=document.querySelector('#editor .foot button');
+ reset.hidden=locked||!!addition||!state.rules.schedules?.[current];reset.disabled=locked||editorSaving;
+ document.querySelector('#editor .foot').hidden=reset.hidden;
+ const notice=document.getElementById('editorLockNotice');
+ notice.hidden=!state.locked;
+ setText(notice,addition?'До перезагрузки изменить не получится.':'Закреплено до перезагрузки.');
+}
+function slotIssue(slot){
+ if(!slot.start||!slot.end)return 'Укажи начало и конец интервала.';
+ if(slot.start===slot.end)return 'Начало и конец должны отличаться.';
+ if(!slot.days.length)return 'Выбери хотя бы один день.';
+ return '';
+}
+function updateEditorScheduleHint(){
+ const s=readSlot(),issue=slotIssue(s),note=document.getElementById('slotNote');
+ const strip=document.getElementById('daylight');
+ strip.hidden=!!issue;
+ if(!issue){
+  strip.style.setProperty('--from',minuteOfDay(s.start)/dayMinutes*100+'%');
+  strip.style.setProperty('--to',minuteOfDay(s.end)/dayMinutes*100+'%');
+  strip.classList.toggle('overnight',s.start>s.end);
+ }
+ note.textContent=issue||(s.start>s.end?'До '+s.end+' следующего дня.':'');
+ note.classList.toggle('error',!!issue);note.hidden=!note.textContent;
+ for(const field of document.querySelectorAll('#slots input, #slots button')){
+  field.setAttribute('aria-describedby','slotNote');
+  field.setAttribute('aria-invalid',String(!!issue&&(field.matches('input')?(!s.start||!s.end||s.start===s.end):!s.days.length)));
+ }
+}
+function validEditor(){
+ const value=editorValue();
+ const error=value.scheduleEnabled&&!specialSchedule?slotIssue(value):'';
+ if(error){
+  document.getElementById('slotNote').scrollIntoView({block:'nearest'});
+  return false;
+ }
+ return true;
+}
+async function leaveEditor(){
+ if(editorSaving)return false;
+ const dirty=editorDirty()||(addition&&Object.keys(addition.windows).length);
+ if(!editorReadOnly()&&dirty&&!await confirmDialog('Не сохранять изменения?',addition?'Новые правила не будут добавлены.':'Изменённые часы и лимит не будут применены.','Не сохранять'))return false;
+ returnFromEditor();return true;
+}
+async function savePreview(){
+ if(editorSaving)return;
+ if(editorReadOnly()||!addition&&editorBaseline!==null&&!editorDirty()){returnFromEditor();return}
+ if(addition){
+  if(!keepDraft())return;
+  for(const key of addition.keys){
+   const rule=addition.windows[key]||effective(key);
+   if(!rule.scheduleEnabled&&!rule.limitMinutes){
+    if(key!==current)edit(key,editorOrigin);
+    return toast('Выбери часы доступа или дневной лимит','error');
+   }
+  }
+ }else if(!validEditor())return;
+ const key=current,window=editorValue(),draft=addition;
+ editorSaving=true;configureEditorState();
+ try{
+  const result=draft?await nativeCall('commitAddition',{id:draft.id,windows:draft.windows}):await nativeCall('saveTarget',{key,window});
+  editorBaseline=JSON.stringify(window);
+  await refresh();
+  returnFromEditor();
+  if(draft){
+   const target=draft.keys[0];
+   const row=editorOrigin==='home'?todayRows.get(target)?.row:rowNodes.get(target)?.row;
+   row?.focus();
+   toast(result?.notice||'Новые правила закреплены',result?.notice?'info':'success');
+  }
+ }catch(e){toast(e.message,'error')}
+ finally{editorSaving=false;configureEditorState()}
+}
+async function resetCommon(){
+ if(state.locked||editorSaving)return;
+ const key=current;
+ try{await nativeCall('resetTarget',{key});await refresh();if(current===key){const trigger=editorTrigger;edit(key,editorOrigin);editorTrigger=trigger}toast('Применены общие правила','success')}catch(e){toast(e.message,'error')}
+}
+async function emergencyPause(){
+ if(!state.locked||!state.emergencyAvailable)return;
+ if(await confirmDialog('Пауза на 15 минут','Один раз в день. Затем ограничения вернутся.','Открыть доступ')){
+  try{await nativeCall('emergency');await refresh()}catch(e){toast(e.message,'error')}
+ }
+}
+const iconPaths={more:'M5 12h.01M12 12h.01M19 12h.01',trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',lock:'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3',clock:'M12 8v4l3 2',browser:'M3 4h18v16H3zM3 9h18M7 6.5h.01M10 6.5h.01',check:'m5 12 4 4L19 6',arrow:'m9 5 7 7-7 7'};
+iconPaths.audio='M3 9h4l5-4v14l-5-4H3zM16 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12';
+iconPaths.play='M6 4l13 8L6 20z';
+iconPaths.series='M8 3h8M5 6h14M5 9h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2ZM10.5 12.5l4 2.5-4 2.5Z';
+iconPaths.plus='M5 12h14M12 5v14';
+Object.assign(iconPaths,{
+ window:'M3 5a2 2 0 0 1 2-2h4v7H3zM14 3h5a2 2 0 0 1 2 2v5h-7zM3 14h6v7H5a2 2 0 0 1-2-2zM14 14h7v5a2 2 0 0 1-2 2h-5z',
+ safari:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM17 7l-3.1 6.9L7 17l3.1-6.9zM10.1 10.1l3.8 3.8',
+ chrome:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 8h9M8.5 14 4 6.2M15.5 14 11 22',
+ yandex:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM8.1 6.6l3.9 6.2 3.9-6.2M12 12.8V18',
+ edge:'M2.2 13A9.9 9.9 0 0 1 22 12c0 3-4.1 3.8-7 2.4 3.2-5.8-7.5-9.7-12.8-1.4ZM20.2 17.4A9.9 9.9 0 0 1 2.5 15C3.6 12 6.8 10.3 10 11c-2.6 5.2 4.9 9.1 10.2 6.4Z'
+});
+function drawIcon(kind){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.6');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');if(kind==='clock'){const c=document.createElementNS(ns,'circle');c.setAttribute('cx','12');c.setAttribute('cy','12');c.setAttribute('r','9');svg.append(c)}const path=document.createElementNS(ns,'path');path.setAttribute('d',iconPaths[kind]||iconPaths.browser);svg.append(path);return svg}
+function overlay(title){
+ dismissToast();
+ document.querySelector('.overlay')?.remove();let panel=document.createElement('section');panel.className='overlay';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label',title);panel.tabIndex=-1;
+ const previous=document.activeElement;document.querySelectorAll('.screen').forEach(e=>e.inert=true);
+ panel.addEventListener('keydown',e=>{if(e.key==='Escape'&&panel.classList.contains('settings-page')){e.preventDefault();panel.remove()}});
+ const remove=panel.remove.bind(panel);panel.remove=()=>{remove();document.querySelectorAll('.screen').forEach(e=>e.inert=false);if(previous?.isConnected)previous.focus()};
+ panel.addEventListener('keydown',event=>{if(event.key!=='Tab')return;const controls=[...panel.querySelectorAll('button:not(:disabled),input,summary')].filter(e=>e.offsetParent!==null);if(!controls.length){event.preventDefault();return}const first=controls[0],last=controls.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===panel)){event.preventDefault();last.focus()}else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===panel)){event.preventDefault();first.focus()}});
+ let heading=document.createElement('h3');heading.textContent=title;panel.append(heading);document.querySelector('.device').append(panel);panel.focus();return panel;
+}
+function button(text,css,handler){let b=document.createElement('button');b.type='button';b.textContent=text;b.className=css;b.onclick=handler;return b}
+function confirmDialog(title,text,action,alternative=null){return new Promise(resolve=>{
+ const p=overlay(title);p.classList.add('input-sheet');const shade=document.createElement('div');shade.className='dialog-shade';p.before(shade);const originalRemove=p.remove.bind(p);p.remove=()=>{shade.remove();originalRemove()};
+ const finish=result=>{p.remove();resolve(result)};const copy=document.createElement('p');copy.textContent=text;const actions=document.createElement('div');actions.className='buttons';
+ const cancel=button(alternative||(action==='Не сохранять'?'Продолжить редактирование':'Отмена'),'secondary',()=>finish(false));actions.append(cancel,button(action,'primary',()=>finish(true)));p.append(copy,actions);shade.onclick=()=>finish(null);p.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();finish(null)}});cancel.focus();
+})}
+
+function inputDialog(title,hint,value='',type='text',submit=null,validate=null){return new Promise(resolve=>{
+ const p=overlay(title);p.classList.add('input-sheet');
+ const shade=document.createElement('div');shade.className='dialog-shade';p.before(shade);
+ const originalRemove=p.remove.bind(p);p.remove=()=>{shade.remove();originalRemove()};
+ const copy=document.createElement('p');copy.textContent=hint;
+ const input=document.createElement('input');input.type=type;input.value=value;input.placeholder=type==='text'?'youtube.com':'';input.setAttribute('aria-label',title);
+ const error=document.createElement('p');error.className='field-error';error.setAttribute('role','alert');error.hidden=true;
+ const actions=document.createElement('div');actions.className='buttons';let busy=false,done=false;
+ const finish=value=>{if(done)return;done=true;p.remove();resolve(value)};
+ const cancel=button('Отмена','secondary',()=>{if(!busy)finish(null)});
+ const save=button(submit?(state.locked?'Далее':'Добавить сайт'):'Готово','primary',async()=>{
+  if(busy||!input.value.trim())return;if(validate&&validate(input.value)){error.textContent=validate(input.value);error.hidden=false;input.setAttribute('aria-invalid','true');return;}busy=true;save.disabled=true;cancel.disabled=true;input.disabled=true;error.hidden=true;
+  try{if(submit)await submit(input.value.trim());finish(input.value.trim())}catch(e){error.textContent=e.message;error.hidden=false;input.focus()}finally{busy=false;cancel.disabled=false;input.disabled=false;save.disabled=!input.value.trim();if(!done)input.focus()}
+ });save.disabled=!value.trim();input.oninput=()=>{const message=validate?validate(input.value):'';save.disabled=!input.value.trim()||!!message;error.textContent=message;error.hidden=!message;input.setAttribute('aria-invalid',String(!!message))};
+ input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save.click()}};
+ p.addEventListener('keydown',e=>{if(e.key==='Escape'&&!busy){e.preventDefault();finish(null)}});shade.onclick=()=>{if(!busy)finish(null)};
+ actions.append(cancel,save);p.append(copy,input,error,actions);input.focus();
+})}
+
+function addKind(filter){return filter==='site'?'site':filter==='app'?'app':'choice'}
+async function afterAddition(before,result){
+ document.getElementById('searchInput').value='';
+ if(result?.draft)return beginAddition(result.draft,document.getElementById('home').classList.contains('on')?'home':'list');
+ await refresh();
+ const added=keyList().find(k=>!before.has(k));
+ if(added){
+  const home=document.getElementById('home').classList.contains('on');
+  const row=home?todayRows.get(added)?.row:rowNodes.get(added)?.sub.closest('button');
+  row?.focus();
+ }
+ if(result?.notice)toast(result.notice);
+ else if(added&&state.locked)toast('Правила закреплены','success');
+}
+let pickingApp=false;
+async function addApp(){
+ if(pickingApp)return;
+ pickingApp=true;
+ const before=new Set(keyList());
+ try{await afterAddition(before,await nativeCall('pickApps'))}catch(e){toast(e.message,'error')}
+ finally{pickingApp=false}
+}
+function addSite(address='',returnCategory=null){
+ const panel=overlay('Добавить сайт');
+ panel.classList.add('site-picker');
+ panel.replaceChildren(document.getElementById('sitePicker').content.cloneNode(true));
+ const cancel=panel.querySelector('.header-link'),form=panel.querySelector('form');
+ const input=form.querySelector('input'),submit=form.querySelector('button');
+ const error=panel.querySelector('.field-error'),list=panel.querySelector('.site-categories');
+ let busy=false;
+ input.value=address;
+ input.title='Домен включает поддомены. * — все сайты.';
+ if(state.locked)submit.textContent='Далее';
+ const validate=(message=siteInputError(input.value))=>{
+  error.textContent=message;error.hidden=!message;
+  input.setAttribute('aria-invalid',String(!!message));
+  submit.disabled=busy||!input.value.trim()||!!siteInputError(input.value);
+ };
+ const pending=value=>{
+  busy=cancel.disabled=input.disabled=list.inert=value;
+  submit.disabled=value||!input.value.trim()||!!siteInputError(input.value);
+ };
+ cancel.onclick=()=>{if(!busy)panel.remove()};
+ panel.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();cancel.click()}};
+ input.oninput=()=>validate();
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(busy||submit.disabled)return;
+  const before=new Set(keyList()),value=input.value.trim();
+  pending(true);
+  try{
+   const result=await nativeCall('addSite',{value});
+   panel.remove();
+   await afterAddition(before,result);
+  }catch(e){
+   if(!panel.isConnected)return toast(e.message,'error');
+   pending(false);validate(e.message);input.focus();
+  }
+ };
+ const series=seriesChoice(list,async()=>{
+  if(busy)return;
+  pending(true);
+  try{await addSeries(panel)}
+  finally{if(panel.isConnected){pending(false);series.focus()}}
+ },true);
+ for(const [kind,name,description] of sitePresets){
+  list.append(presetButton(kind,name,description,()=>{
+   if(!busy)choosePreset(kind,name,()=>addSite(input.value,kind));
+  }));
+ }
+ validate();
+ (returnCategory?list.querySelector('[data-kind="'+returnCategory+'"]'):input).focus();
+}
+let addingSeries=false;
+async function addSeries(panel){
+ if(addingSeries||state.locked&&state.platform!=='mac')return;
+ const origin=document.getElementById('home').classList.contains('on')?'home':'list';
+ addingSeries=true;
+ try{
+  const result=state.rules.series?null:await nativeCall('addSeries');
+  panel?.remove();
+  document.getElementById('searchInput').value='';
+  if(result?.draft)return beginAddition(result.draft,origin);
+  if(result)await refresh();
+  if(state.rules.series)edit(seriesKey,origin);
+  if(result?.notice)toast(result.notice);
+ }catch(e){toast(e.message,'error')}
+ finally{addingSeries=false}
+}
+let addMenuCleanup=null;
+function closeAddMenu(returnFocus=true){if(addMenuCleanup)addMenuCleanup(returnFocus)}
+function addMenu(trigger){
+ const kind=trigger?'choice':addKind(currentFilter);
+ if(kind==='site'){document.getElementById('addButton').focus();return addSite()}
+ if(kind==='app')return addApp();
+ if(addMenuCleanup){closeAddMenu();return}
+ const owner=trigger||document.getElementById('addButton'),menu=document.createElement('div');menu.className='add-type-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Что добавить');owner.setAttribute('aria-expanded','true');
+ const choices=[],options=[['window','Приложение',addApp],['globe','Сайт',addSite]];
+ for(const [kind,label,action] of options){
+  const row=button('','add-type-choice',()=>{closeAddMenu();action()});
+  row.setAttribute('role','menuitem');
+  row.append(drawIcon(kind),label);
+  menu.append(row);choices.push(row);
+ }
+ const outside=e=>{if(!menu.contains(e.target)&&!owner.contains(e.target))closeAddMenu(false)};
+ addMenuCleanup=returnFocus=>{menu.remove();document.removeEventListener('pointerdown',outside,true);owner.setAttribute('aria-expanded','false');addMenuCleanup=null;if(returnFocus)owner.focus()};
+ menu.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();closeAddMenu()}else if(e.key==='Tab'){closeAddMenu()}else if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();let i=choices.indexOf(document.activeElement);choices[(i+(e.key==='ArrowDown'?1:choices.length-1))%choices.length].focus()}};
+ owner.parentElement.append(menu);document.addEventListener('pointerdown',outside,true);choices[0].focus();
+}
+
+const cinemaTitle='Фильмы и сериалы',cinemaDescription='Сайты целиком, включая поддомены';
+const presets=[
+ ['games','Все игры','Steam и установленные игры'],
+ ['video','Видео и стримы','YouTube, TikTok, Twitch'],
+ ['cinema',cinemaTitle,cinemaDescription],
+ ['shorts','Короткие видео','TikTok, YouTube, Instagram целиком'],
+ ['social','Социальные сети','Instagram, Reddit, X, VK'],
+ ['news','Новости и обсуждения','Reddit, X, Дзен, Пикабу'],
+ ['shopping','Покупки','Ozon, Wildberries, Avito, AliExpress'],
+ ['all','Все сайты','Любой сайт, включая поддомены']
+];
+const sitePresets=[
+ ['cinema','Онлайн-кинотеатры','Выбрать сайты из списка'],
+ ...presets.filter(([kind])=>kind!=='games'&&kind!=='cinema')
+];
+const presetPaths={
+ games:'M7 7h10c2 0 3 3 4 9 .4 3-2 4-4 1l-2-3H9l-2 3c-2 3-4.4 2-4-1 1-6 2-9 4-9ZM6 11h4M8 9v4M16 10h.01M18 12h.01',
+ video:'M9 7v10l8-5Z M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z',
+ cinema:'M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 9l-1-4 18-3 1 4ZM7 4.2l3 3.6M13 3.2l3 3.6M10 12l5 3-5 3Z',
+ shorts:'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM10 8l5 4-5 4Z',
+ social:'M21 11a8 8 0 0 1-8 8H6l-4 3V11a9 9 0 0 1 18 0ZM7 10h.01M11 10h.01M15 10h.01',
+ news:'M5 3h16v15a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7h2M5 3v15a3 3 0 0 0 3 3M9 7h8M9 11h8M9 15h5',
+ shopping:'M4 7h16l1 14H3ZM8 8V6a4 4 0 0 1 8 0v2',
+ all:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18Z'
+};
+iconPaths.cinema=presetPaths.cinema;
+iconPaths.globe=presetPaths.all;
+function presetButton(id,name,description,action,symbol='arrow'){
+ const row=button('','preset-row',action);row.dataset.kind=id;
+ const mark=document.createElement('span');mark.className='preset-mark';
+ const svg=drawIcon(id);if(presetPaths[id])svg.querySelector('path').setAttribute('d',presetPaths[id]);mark.append(svg);
+ const copy=document.createElement('span');copy.className='preset-copy';
+ const title=document.createElement('strong');title.textContent=name;
+ const caption=document.createElement('span');caption.textContent=description;copy.append(title,caption);
+ const icon=drawIcon(symbol);icon.classList.add('preset-chevron');
+ row.append(mark,copy,icon);
+ return row;
+}
+function seriesChoice(panel,add,compact=false){
+ const description=state.rules.series?'В списке · Открыть правило':compact?'По содержанию на любых сайтах':
+  state.platform==='mac'?'По заголовку и адресу страницы':'С расширением Chrome или Edge';
+ const row=presetButton('series',compact?names(seriesKey):seriesTitle,description,add,state.rules.series?'arrow':'plus');
+ row.classList.add('series-choice');
+ if(state.rules.series)row.classList.add('existing');
+ panel.append(row);
+ return row;
+}
+function renderPresets(){
+ const list=document.querySelector('#presets .items');list.replaceChildren();
+ for(const [id,name,description] of presets){
+  list.append(presetButton(id,name,description,()=>choosePreset(id,name)));
+ }
+}
+async function choosePreset(kind,title,onBack=null){
+ const home=document.getElementById('home').classList.contains('on');
+ const p=overlay(title),loading=document.createElement('p');
+ p.classList.add('preset-panel');p.dataset.kind=kind;
+ let adding=false;
+ const leave=()=>{if(!adding){p.remove();onBack?.()}};
+ p.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();leave()}});
+ loading.textContent='Ищу…';p.append(loading);
+ let result;
+ try{result=await nativeCall('catalog',{kind})}
+ catch(e){loading.textContent=e.message;p.append(button('Назад','secondary',leave));return}
+ if(!p.isConnected)return;
+ loading.remove();
+ const list=document.createElement('div');list.className='items';
+ const choices=(result.items||[]).filter(item=>kind!=='cinema'||!siteCovered(item.id,state.rules.domains));
+ const series=kind==='cinema'&&!onBack?seriesChoice(p,async()=>{
+  if(adding)return;
+  adding=series.disabled=back.disabled=true;
+  updateSelection();
+  try{await addSeries(p)}
+  finally{adding=series.disabled=back.disabled=false;updateSelection()}
+ }):null;
+ if(kind==='cinema'&&choices.length){
+  const note=document.createElement('p');note.className='connection-intro';
+  note.textContent=cinemaDescription;
+  p.append(note);
+ }
+ for(const item of choices){
+  const row=document.createElement('label');row.className='choice';
+  const check=document.createElement('input');check.type='checkbox';check.checked=true;check.value=item.id;
+  const text=document.createElement('span');text.textContent=item.name;row.append(check,text);list.append(row);
+ }
+ const actions=document.createElement('div');actions.className='buttons';
+ const back=button('Назад','secondary',leave);actions.append(back);
+ p.append(list,actions);
+ if(!choices.length&&kind!=='games'){
+  list.append(emptyState('Все сайты уже в списке','Действующие правила охватывают весь набор.','✓'));
+ }
+ if(!choices.length&&kind==='games')list.append(emptyState('Игр пока не нашлось','Добавь игру вручную или проверь, что она установлена.','◇'));
+ const add=button('Добавить','primary',async()=>{
+  const ids=[...list.querySelectorAll('input:checked')].map(c=>c.value);
+  if(adding||!ids.length)return;
+  adding=true;add.disabled=back.disabled=true;
+  if(series)series.disabled=true;
+  const before=new Set(keyList());
+  try{
+   const saved=await nativeCall('addPreset',{kind,ids,always:false});
+   p.remove();
+   if(home||onBack||saved?.draft)return await afterAddition(before,saved);
+   document.getElementById('searchInput').value='';
+   await refresh();currentFilter='all';
+   document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b.dataset.filter==='all'));
+   listSignature='';show('list');
+   if(saved?.notice)toast(saved.notice);
+  }catch(e){toast(e.message,'error')}
+  finally{adding=false;back.disabled=false;if(series)series.disabled=false;updateSelection()}
+ });
+ const updateSelection=()=>{
+  const count=list.querySelectorAll('input:checked').length;
+  add.disabled=adding||count===0;add.textContent=count?(state.locked?'Далее · ':'Добавить · ')+count:'Выбери элементы';
+ };
+ list.addEventListener('change',updateSelection);updateSelection();
+ if(choices.length||kind==='games')actions.append(add);
+}
+function settingsRow(group,kind,title,detail='',value='',handler=null){
+ const row=handler?button('','connection-row',handler):document.createElement('div');
+ if(!handler)row.className='connection-row read-only';
+ const copy=document.createElement('span'),label=document.createElement('strong');
+ copy.className='connection-copy';label.textContent=title;copy.append(label);
+ if(detail!==null){
+  const small=document.createElement('small');small.textContent=detail;copy.append(small);
+ }
+ row.append(drawIcon(kind),copy);
+ if(value!==null){
+  const status=document.createElement('span');
+  status.className='connection-state';status.textContent=value;row.append(status);
+ }
+ if(handler)row.append(drawIcon('arrow'));
+ group.append(row);return row;
+}
+function panelHeader(p,title,back){p.querySelector('h3').remove();const header=document.createElement('div');header.className='head';const h=document.createElement('h2');h.textContent=title;header.append(h,button(back?'Назад':'Готово','header-link',()=>{p.remove();if(back)back()}));p.prepend(header)}
+function preferences(title,kind,back){
+ const panel=overlay(title);
+ panel.classList.add('settings-page','preferences',kind);
+ panelHeader(panel,title,back);
+ const shade=document.createElement('div');shade.className='preferences-shade';panel.before(shade);
+ const remove=panel.remove.bind(panel);
+ // WebView2 can drop focus to the body when a status update hides a button.
+ const escape=event=>{
+  if(event.key==='Escape'&&!event.defaultPrevented){event.preventDefault();panel.remove()}
+ };
+ document.addEventListener('keydown',escape);
+ panel.remove=()=>{document.removeEventListener('keydown',escape);dismissToast();shade.remove();remove()};
+ shade.onclick=()=>panel.remove();
+ return panel;
+}
+function settingsPart(parent,css,text='',tag='p'){
+ const item=document.createElement(tag);item.className=css;item.textContent=text;parent.append(item);return item;
+}
+function settingsAction(panel,control,run){
+ control.onclick=async()=>{
+  if(control.disabled)return;
+  if(document.activeElement===control)panel.focus({preventScroll:true});
+  control.disabled=true;control.dataset.busy='true';
+  try{await run()}catch(error){if(panel.isConnected)toast(error.message,'error')}
+  finally{
+   delete control.dataset.busy;control.disabled=false;
+   if(panel.isConnected)panel.sync?.();
+  }
+ };
+ return control;
+}
+function updateConnectionStatus(){document.querySelector('.overlay.preferences')?.sync?.()}
+function showSettings(){
+ const mac=state.platform==='mac';
+ const p=preferences('Настройки','settings-home');
+ const group=settingsPart(p,'connection-group','','div');
+ const sites=settingsRow(group,'browser','Блокировка сайтов',null,'',()=>showBrowserSettings(showSettings));
+ sites.dataset.connection='summary';
+ const counters=settingsRow(group,'clock','Счётчики браузеров',null,'',()=>showCounters(showSettings));
+ counters.dataset.connection='counters';
+ const guard=mac?settingsRow(group,'lock','Защита от VPN',null,'',guardSettings):null;
+ if(guard)guard.dataset.connection='guard';
+ const service=settingsPart(p,'service-status','','div');
+ const health=settingsPart(service,'service-line','','span');
+ health.dataset.connection='service';health.setAttribute('role','status');
+ if(mac){
+  const info=settingsPart(service,'service-details','','details');
+  settingsPart(info,'','Предупреждения','summary');
+  settingsPart(info,'settings-note','Перед закрытием приложения Time Back напомнит за 5 минут, за минуту и покажет отсчёт последних 10 секунд.');
+ }
+ const issue=settingsPart(p,'settings-note service-error');
+ const restart=button('Перезапустить службу','secondary wide');
+ restart.dataset.connection='apps';p.append(restart);
+ settingsAction(p,restart,async()=>{
+  await nativeCall('restartService');await refresh();
+  if(p.isConnected&&!state.backgroundReady)toast('Запускаю службу…');
+ });
+ p.sync=()=>{
+  setText(sites.querySelector('.connection-state'),siteConnectionText());
+  const u=state.usage||{},access=mac?u.tabAccess||{}:{};
+  const linked=mac?u.browsers?.length:u.browsers?.some(id=>id==='chrome'||id==='edge');
+  const denied=mac&&Object.entries(access).some(([id,status])=>['denied','unavailable'].includes(status)&&!u.browsers?.includes(id));
+  const status=!counterReady()?'Нет связи':denied?'Нет доступа':linked||Object.values(access).some(v=>['ok','allowed'].includes(v))?'Есть связь':mac?'':'Нет связи';
+  setText(counters.querySelector('.connection-state'),status);
+  if(guard)setText(guard.querySelector('.connection-state'),state.rules.vpnGuard?'Вкл.':'Выкл.');
+  const error=state.backgroundMessage!=='Работает в фоне'?state.backgroundMessage:'';
+  const proxyDown=state.proxyReady===false&&!!(state.systemSites?.connected||state.rules.domains.length);
+  const problem=error||(!state.backgroundReady?'Фоновая служба недоступна':proxyDown?'Нет связи с фильтром сайтов':'');
+  setText(health,!state.backgroundReady?'Нет связи со службой':problem?'Проверь службу':'Служба работает');
+  health.classList.toggle('has-error',!!problem);
+  issue.hidden=!problem||problem==='Фоновая служба недоступна';
+  setText(issue,problem);
+  restart.hidden=state.backgroundReady&&!(mac&&proxyDown);
+ };
+ p.sync();
+}
+function guardDetail(){
+ if(!state.rules.vpnGuard)return '';
+ if(!state.backgroundReady)return 'Нет связи со службой';
+ const labels={ok:'защищён',checking:'проверка',waiting:'нужно разрешение',denied:'нет доступа',unsupported:'скрыт',failed:'ошибка проверки',unprotected:'не защищён'};
+ return Object.entries(state.systemSites?.browserStatus||{}).map(([name,value])=>name+' — '+(labels[value]||value)).join('\n');
+}
+function guardSettings(){
+ if(state.platform!=='mac')return;
+ const p=preferences('Защита от VPN','guard-page',showSettings);
+ const group=settingsPart(p,'connection-group','','div');
+ const row=settingsRow(group,'lock','Проверять вкладки',null,null);
+ const toggle=button('','switch');
+ toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','Защита от VPN');row.append(toggle);
+ settingsAction(p,toggle,async()=>{
+  if(state.locked)return;
+  await nativeCall('vpnGuard',{enabled:!state.rules.vpnGuard});await refresh();
+ });
+ const locked=settingsPart(p,'settings-note locked-note','Изменения доступны после перезагрузки.');
+ settingsPart(p,'settings-note','Time Back заменяет запрещённые страницы заглушкой. Если проверить вкладки нельзя, он скрывает браузер на время блокировки.');
+ const detail=settingsPart(p,'settings-note guard-detail');detail.dataset.connection='guard-detail';
+ const privacy=button('Разрешения macOS','secondary wide');p.append(privacy);
+ settingsAction(p,privacy,()=>nativeCall('automationSettings'));
+ p.sync=()=>{
+  setSwitch(toggle,!!state.rules.vpnGuard);toggle.disabled=!!state.locked||!!toggle.dataset.busy;
+  locked.hidden=!state.locked;
+  setText(detail,guardDetail());detail.hidden=!detail.textContent;
+ };
+ p.sync();
+}
+function browserName(id){return({chrome:'Chrome',edge:'Edge',firefox:'Firefox',safari:'Safari',yandex:'Яндекс Браузер',brave:'Brave',chromium:'Chromium',vivaldi:'Vivaldi',opera:'Opera'})[id]||id}
+function seriesBrowserDetail(id){
+ const u=state.usage||{},mac=state.platform==='mac';
+ if(!state.backgroundReady||!usageIsLive(u))return 'Нет связи с фоновой службой';
+ if(u.seriesBrowsers?.includes(id))return 'Расширение подключено';
+ if(!mac)return u.browsers?.includes(id)?'Обнови расширение':'Нет связи с расширением';
+ const check=Object.entries(state.systemSites?.browserStatus||{}).find(([name])=>seriesBrowserId(name)===id)?.[1];
+ const access=check||u.tabAccess?.[id];
+ if(access==='ok'||access==='allowed')return 'Есть доступ к вкладкам';
+ if(access==='denied')return 'Нет доступа к вкладкам';
+ if(access==='checking')return 'Проверяю доступ…';
+ if(access)return 'Не удалось проверить вкладки';
+ return u.browsers?.includes(id)?'Обнови расширение':'Доступ ещё не проверен';
+}
+function updateCounters(group,series=false){
+ const u=state.usage||{},mac=state.platform==='mac';
+ const ids=mac?['safari','chrome','yandex','edge']:['chrome','edge'];
+ const running=series?Object.keys(state.systemSites?.browserStatus||{}).map(seriesBrowserId):[];
+ if(mac)for(const id of ['brave','chromium','vivaldi','opera'])if(u.tabAccess?.[id]||running.includes(id))ids.push(id);
+ if(group.dataset.browsers!==ids.join(',')){
+  group.dataset.browsers=ids.join(',');group.replaceChildren();
+  for(const id of ids)settingsRow(group,id,browserName(id),'',null).dataset.counter=id;
+ }
+ for(const row of group.children){
+  const id=row.dataset.counter,access=mac?u.tabAccess?.[id]:null,extension=u.browsers?.includes(id);
+  let detail;
+  if(series)detail=seriesBrowserDetail(id);
+  else if(!counterReady())detail='Нет связи со счётчиком';
+  else if(extension)detail=u.audioBrowsers?.includes(id)?'Активная вкладка и звук в фоне':'Активная вкладка · Звук не подтверждён';
+  else if(id==='safari'){
+   const tab={ok:'Вкладка: доступна',allowed:'Доступ разрешён',denied:'Вкладка: нет доступа',unavailable:'Вкладка недоступна'};
+   detail=(tab[access]||'Вкладка не проверена')+' · Звук: недоступен';
+  }
+  else if(access==='ok'||access==='allowed')detail='Только активная вкладка';
+  else if(access==='denied'||access==='unavailable')detail='Нет доступа к вкладке';
+  else detail=mac?'Не проверен':'Нет связи с расширением';
+  setText(row.querySelector('small'),detail);
+ }
+}
+function showCounters(back,series=false){
+ const mac=state.platform==='mac',p=preferences(series?'Проверка сериалов':'Счётчики браузеров','counter-page',back||(()=>{}));
+ const intro=settingsPart(p,'connection-intro',mac?'Для учёта звука в фоне нужно расширение.':'Для учёта времени сайтов подключи расширение.');
+ const group=settingsPart(p,'connection-group','','div');
+ const safariNeedsAccess=()=>!series&&(!state.usage?.tabAccess?.safari||state.usage.tabAccess.safari==='unavailable');
+ let privacy;
+ if(mac){
+  privacy=button('','primary wide');p.append(privacy);
+  settingsAction(p,privacy,()=>nativeCall(safariNeedsAccess()?'requestSafariAccess':'automationSettings'));
+ }
+ const setup=button('',mac?'header-link':'primary wide');
+ p.append(setup);
+ settingsAction(p,setup,async()=>{
+  await nativeCall('browserSetup');
+  if(p.isConnected)showBrowserInstall(back,series);
+ });
+ p.sync=()=>{
+  updateCounters(group,series);
+  if(privacy)setText(privacy,safariNeedsAccess()?'Запросить доступ к Safari':'Разрешения macOS');
+  const supported=mac?['chrome','yandex','edge']:['chrome','edge'];
+  const connected=series?state.usage?.seriesBrowsers:state.usage?.browsers;
+  const missing=supported.filter(id=>!connected?.includes(id));
+  if(series){
+   setText(intro,mac?'Time Back проверяет адрес и заголовок вкладки. Расширение также проверяет описание страницы и плеер.':'Расширение проверяет адрес, заголовок, описание страницы и плеер. Подключи его в каждом браузере.');
+  }else intro.hidden=missing.length<supported.length||!counterReady();
+  const label=missing.length===supported.length?(mac?'Расширение для Chrome, Яндекса и Edge':'Подключить расширение'):
+   !missing.length?'Настроить расширение':missing.length===1?'Подключить '+browserName(missing[0]):'Подключить другой браузер';
+  setText(setup,label);
+ };
+ p.sync();
+}
+function siteNetwork(){return state.platform!=='windows'?state.systemSites?.network:null}
+function siteConnectionText(filter=false){
+ const sites=state.systemSites||{},network=siteNetwork();
+ if(network?.requiresApproval)return 'Нужен доступ';
+ if(network?.error||sites.message)return 'Ошибка сети';
+ if(state.platform!=='windows'&&sites.tunnelOverride)return 'Мешает VPN';
+ if(sites.conflict)return 'Другой прокси';
+ if(network?.requested&&network.running===false)return 'Нет связи';
+ if(sites.connected)return state.backgroundReady&&state.proxyReady?(filter?'Подключён':'Подключена'):'Нет связи';
+ if(sites.partial)return 'Частично';
+ return filter?'Не подключён':'Не подключена';
+}
+function siteConnectionNote(){
+ const sites=state.systemSites||{},network=siteNetwork();
+ if(network?.requiresApproval)return 'Разреши фоновую работу Time Back в настройках macOS.';
+ if(network?.error||sites.message)return network?.error||sites.message;
+ if(state.platform==='mac'&&sites.tunnelOverride)return state.rules.vpnGuard?'VPN обходит фильтр. Активна проверка вкладок.':'VPN обходит фильтр. Включи проверку вкладок в разделе «Защита от VPN».';
+ if(sites.conflict)return 'Сетью управляет другой прокси. Time Back сохранит его настройки.';
+ if(!state.backgroundReady||!state.proxyReady)return 'Проверь фоновую службу в настройках Time Back.';
+ if(network?.requested&&network.running===false)return 'Сетевая служба ещё не запущена. Проверь разрешения macOS.';
+ if(sites.connected)return 'Фильтр применяет расписание и лимиты при включённых ограничениях.';
+ return state.platform==='mac'?'Фильтр подключится при включении ограничений для сайтов.':'Подключи фильтр, чтобы блокировать сайты через системный прокси Windows.';
+}
+function siteConnectionReady(){
+ const s=state.systemSites,n=siteNetwork();
+ return !!(s?.connected&&state.backgroundReady&&state.proxyReady&&!n?.error&&!n?.requiresApproval&&!(n?.requested&&n.running===false)&&!s.conflict&&!s.message&&(state.platform==='windows'||!s.tunnelOverride));
+}
+function siteConnectLabel(){return siteNetwork()?.requiresApproval?'Разрешить в macOS':siteConnectionReady()?'Подключено':state.systemSites?.connected?'Восстановить подключение':'Подключить'}
+function showBrowserSettings(back){
+ const origin=typeof back==='function'?back:()=>{};
+ const p=preferences('Блокировка сайтов','sites-page',origin);
+ const group=settingsPart(p,'connection-group','','div');
+ const row=settingsRow(group,'browser','Сетевой фильтр',null);
+ row.dataset.connection='system';
+ const note=settingsPart(p,'settings-note');note.dataset.connection='note';
+ const connect=button('Подключить','primary wide');connect.dataset.connection='connect';p.append(connect);
+ const targets=button('Настроить сайты','secondary wide',()=>{
+  p.remove();document.getElementById('searchInput').value='';
+  setFilter(document.querySelector('[data-filter=site]'));show('list');
+ });p.append(targets);
+ const advanced=settingsPart(p,'site-advanced','','details');settingsPart(advanced,'','Дополнительно','summary');
+ advanced.append(button('Счётчики браузеров','header-link',()=>showCounters(()=>showBrowserSettings(origin))));
+ const restore=button('Отключить блокировку сайтов','text-action network-restore');
+ advanced.append(restore);
+ const locked=settingsPart(advanced,'settings-note locked-note','Отключить фильтр можно после перезагрузки.');
+ settingsAction(p,connect,async()=>{
+  restore.disabled=true;
+  const needsApproval=siteNetwork()?.requiresApproval;
+  if(!needsApproval)setText(connect,'Подключаю…');
+  await nativeCall(needsApproval?'approveNetwork':'connectSites');await refresh();
+ });
+ settingsAction(p,restore,async()=>{
+  if(state.locked)return;
+  connect.disabled=true;
+  const result=await nativeCall('disconnectSites');await refresh();
+  if(p.isConnected)toast(result.remaining>0?'Другие приложения изменили часть настроек':'Прежние настройки восстановлены',result.remaining>0?'info':'success');
+ });
+ p.sync=()=>{
+  const ready=siteConnectionReady(),busy=!!(connect.dataset.busy||restore.dataset.busy);
+  setText(row.querySelector('.connection-state'),siteConnectionText(true));
+  setText(note,siteConnectionNote());
+  if(ready&&note.parentNode!==advanced)advanced.querySelector('summary').after(note);
+  if(!ready&&note.parentNode!==p)p.insertBefore(note,connect);
+  connect.hidden=ready;
+  connect.disabled=busy;
+  if(!connect.dataset.busy)setText(connect,siteConnectLabel());
+  targets.classList.toggle('primary',ready);targets.classList.toggle('secondary',!ready);
+  restore.hidden=!state.systemSites?.canDisconnect;
+  restore.disabled=!!state.locked||busy;
+  locked.hidden=!state.locked||restore.hidden;
+ };
+ p.sync();
+}
+function showBrowserInstall(back,series=false){
+ const mac=state.platform==='mac',p=preferences('Подключение','install-page',()=>showCounters(back,series));
+ settingsPart(p,'connection-intro',mac?'Папка расширения открыта в Finder.':'Папка расширения открыта в Проводнике.');
+ const steps=settingsPart(p,'install-steps','','ol');
+ for(const step of [mac?'Открой расширения Chrome, Яндекс Браузера или Edge.':'Открой расширения Chrome или Edge.','Включи режим разработчика.','Нажми «Загрузить распакованное» и выбери открытую папку extension.'])settingsPart(steps,'',step,'li');
+ const check=button('Проверить подключение','primary wide');p.append(check);
+ settingsAction(p,check,async()=>{
+  await refresh();
+  if(!p.isConnected)return;
+  showCounters(back,series);
+  const connected=series?state.usage?.seriesBrowsers:state.usage?.browsers;
+  if(!connected?.some(id=>['chrome','edge',...(mac?['yandex']:[])].includes(id)))toast('Нет связи. Проверь расширение в браузере.');
+ });
+}
+async function removeOneTarget(key){
+ if(state.locked)return toast('Правила закреплены до перезагрузки');
+ const label=names(key),nextKey=[...rowNodes.keys()].find(k=>k!==key);
+ const p=overlay('Убрать из списка?');p.classList.add('input-sheet','remove-sheet');
+ const shade=document.createElement('div');shade.className='dialog-shade';p.before(shade);
+ const originalRemove=p.remove.bind(p);p.remove=()=>{shade.remove();originalRemove()};
+ const target=document.createElement('strong');target.className='remove-target';target.textContent=label;
+ const copy=document.createElement('p');copy.textContent=key===seriesKey?'Проверка сериалов отключится. Правила отдельных сайтов сохранятся.':'Ограничения для '+(key.startsWith('app:')?'этого приложения':'этого сайта')+' будут сняты.';
+ const error=document.createElement('p');error.className='field-error';error.setAttribute('role','alert');error.hidden=true;
+ const actions=document.createElement('div');actions.className='buttons';let busy=false;
+ const cancel=button('Оставить','secondary',()=>{if(!busy)p.remove()});
+ const remove=button('Убрать','danger',async()=>{
+  if(busy)return;busy=true;remove.disabled=true;cancel.disabled=true;error.hidden=true;
+  try{await nativeCall('removeTarget',{key});p.remove();await refresh();listSignature='';renderList();(rowNodes.get(nextKey)?.remove||document.getElementById('addButton')).focus();toast('Убрано из списка: '+label,'success')}
+  catch(e){error.textContent=e.message;error.hidden=false;busy=false;remove.disabled=false;cancel.disabled=false;cancel.focus()}
+ });
+ p.addEventListener('keydown',e=>{if(e.key==='Escape'&&!busy){e.preventDefault();p.remove()}});shade.onclick=()=>{if(!busy)p.remove()};
+ actions.append(cancel,remove);p.append(target,copy,error,actions);cancel.focus();
+}
+
+document.querySelector('#editor .foot button').onclick=resetCommon;
+document.querySelector('#home .icon-button').onclick=showSettings;
+document.querySelector('#editor .back').onclick=leaveEditor;
+// Items change while a list is open, and a warning or toast can resize it.
+if(typeof ResizeObserver==='function'&&typeof MutationObserver==='function'){
+ for(const list of document.querySelectorAll('#todayList,#list>.items')){
+  const updateEdge=()=>{
+   const remaining=list.scrollHeight-list.clientHeight-list.scrollTop;
+   list.toggleAttribute('data-scroll-more',remaining>1);
+  };
+  new ResizeObserver(updateEdge).observe(list);
+  new MutationObserver(updateEdge).observe(list,{childList:true,subtree:true});
+  list.addEventListener('scroll',updateEdge,{passive:true});
+ }
+}
+window.addEventListener('pywebviewready',refresh);
+if(window.pywebview?.api||window.webkit?.messageHandlers?.timeback)refresh();
+setInterval(()=>{if(!loading)refresh()},1000);
+setInterval(()=>window.refreshCalendar?.(),10000);
+
+function targetMenu(key,anchor){
+ if(state.locked)return;
+ const device=document.querySelector('.device'),rect=anchor.getBoundingClientRect(),bounds=device.getBoundingClientRect();
+ const shade=document.createElement('div');shade.className='action-dismiss';const menu=document.createElement('div');menu.className='target-menu';menu.setAttribute('role','menu');
+ const footer=document.querySelector('#list .bottom-actions').getBoundingClientRect();
+ if(rect.bottom+60>footer.top)menu.style.bottom=bounds.bottom-rect.top+4+'px';
+ else menu.style.top=rect.bottom-bounds.top+4+'px';
+ const close=()=>{shade.remove();menu.remove();anchor.focus()};
+ const remove=button('Убрать из списка','target-menu-remove',()=>{close();removeOneTarget(key)});remove.setAttribute('role','menuitem');menu.append(remove);shade.onclick=close;menu.onkeydown=e=>{if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();close()}};device.append(shade,menu);remove.focus();
+}
+
+function updateSiteLimitNotice(){
+ const box=document.getElementById('siteLimitNotice');if(!box||!state)return;
+ const site=current?.startsWith('domain:'),common=current==='common',series=current===seriesKey;
+ box.hidden=!series&&!((site||common)&&document.querySelectorAll('#editor .switch')[1].getAttribute('aria-checked')==='true');if(box.hidden)return;
+ const connected=state.usage?.browsers||[];
+ if(!box.firstChild)box.append(document.createElement('p'),button('Счётчики браузеров','header-link',event=>{
+  event.currentTarget.focus({preventScroll:true});showCounters(null,current===seriesKey);
+ }));
+ setText(box.lastChild,series?'Проверка сериалов в браузерах':'Счётчики браузеров');
+ if(series){
+  const mac=state.platform==='mac';
+  const note=mac?'Проверяем адрес и заголовок вкладки.':'Для проверки нужно расширение Chrome или Edge.';
+  setText(box.firstChild,note+' Возможны ошибки распознавания.');
+  return;
+ }
+ setText(box.firstChild,state.platform==='mac'?'Safari считает только активную вкладку. Звук в фоне доступен в Chrome, Edge и Яндексе с расширением.':connected.length?'Время считается в '+connected.map(browserName).join(', ')+'.':'Для дневного лимита сайта подключи расширение Chrome или Edge.');
+}
+
+function siteInputError(value){
+ let input=value.trim();if(!input||input==='*')return '';const invalid='Укажи домен или ссылку, например youtube.com.';
+ if(input.length>2048||/\s/.test(input))return invalid;if(input.startsWith('*.'))input=input.slice(2);
+ try{const candidate=input.includes('://')?input:'https://'+input;const url=new URL(candidate);const authority=candidate.split('://')[1].split(/[/?#]/)[0];const host=url.hostname.replace(/\.$/,'');
+ if(!['http:','https:'].includes(url.protocol)||url.username||url.password||authority.includes(':')||host.length>253||! /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(host))return invalid;
+ return ''}catch{return invalid}
+}

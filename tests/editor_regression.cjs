@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const element=()=>({value:'',textContent:'',style:{setProperty(){}},hidden:false,disabled:false,attrs:{},classList:{values:new Set(),contains(x){return this.values.has(x)},toggle(x,on){if(on===undefined)on=!this.values.has(x);on?this.values.add(x):this.values.delete(x)}},setAttribute(k,v){this.attrs[k]=v},getAttribute(k){return this.attrs[k]},addEventListener(){}});
+const ids=new Map(),switches=[element(),element(),element()],times=[element(),element()],days=Array.from({length:7},element),options=Array.from({length:4},element),foot=element(),reset=element(),back=element(),save=element();
+const document={getElementById(id){if(!ids.has(id))ids.set(id,element());return ids.get(id)},querySelector(s){return s==='#editor .foot'?foot:s==='#editor .foot button'?reset:s==='#editor .back'?back:s==='#editor .header-link'?save:this.getElementById(s)},querySelectorAll(s){return s.includes('.time-row')?times:s.includes('.days')?days:s.includes('.switch')?switches:s.includes('.budget button')?options:s==='#editor input, #editor .switch, #editor .days button, #editor .budget button'?[...times,...switches,...days,...options]:[]}};
+const noop=()=>{},ctx=vm.createContext({document,window:{addEventListener:noop},setTimeout:noop,clearTimeout:noop,setInterval:noop,console});vm.runInContext(fs.readFileSync(path.join(__dirname,'../desktop/app.js'),'utf8'),ctx);
+let calls=[];ctx.record=(action,payload)=>{calls.push({action,payload});return Promise.resolve({})};vm.runInContext("state={locked:false,rules:{start:'19:00',end:'21:00',days:[0,1],apps:[],domains:['example.com'],schedules:{},scheduleMode:'allow',scheduleEnabled:true,limitMinutes:0},names:{}};nativeCall=record;refresh=async()=>{};show=()=>{};toast=()=>{};updateSiteLimitNotice=()=>{};",ctx);
+(async()=>{
+ vm.runInContext("edit('domain:example.com')",ctx);await vm.runInContext('savePreview()',ctx);assert.equal(calls.length,0,'Opening inherited rule then saving unchanged must not create an override');
+ times[1].value='22:00';await vm.runInContext('savePreview()',ctx);assert.equal(calls.length,1);assert.equal(calls[0].payload.window.end,'22:00');
+ vm.runInContext("edit('domain:example.com');state.locked=true",ctx);times[1].value='23:00';await vm.runInContext('savePreview()',ctx);assert.equal(calls.length,1,'Locked editor must never send a mutation');
+ vm.runInContext('state.locked=false',ctx);ctx.answer=false;vm.runInContext('confirmDialog=async()=>answer',ctx);assert.equal(await vm.runInContext('leaveEditor()',ctx),false,'Cancelling dirty exit keeps editing');
+ vm.runInContext("delete state.rules.scheduleMode;state.rules.days=[6,0,1,2,3,4,5];edit('domain:example.com')",ctx);
+ assert.deepEqual(times.map(t=>t.value),['19:00','21:00']);
+ vm.runInContext('toggleSwitch(document.querySelectorAll("#editor .switch")[1])',ctx);
+ await vm.runInContext('savePreview()',ctx);
+ const value=calls.at(-1).payload.window;
+ assert.equal(value.limitMinutes,30);
+ assert.equal(value.scheduleMode,undefined);
+ assert.equal(value.extraSlots,undefined);
+ assert.deepEqual(Array.from(value.days),[6,0,1,2,3,4,5]);
+ assert.equal(value.start,'19:00');assert.equal(value.end,'21:00');
+ console.log('PASS: editor preserves inheritance, saves changes, respects lock and dirty exit');
+})().catch(e=>{console.error(e);process.exitCode=1});

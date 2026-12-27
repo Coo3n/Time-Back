@@ -1,0 +1,33 @@
+#home #calendarOpen {
+  position:absolute;right:24px;width:36px;height:36px;display:grid;place-items:center;
+  padding:0;border-radius:50%;color:#e0e6f4;
+}
+#home #calendarOpen[hidden] {display:none}
+#home[inert] #calendarOpen {visibility:hidden}
+#calendarOpen svg {width:19px;height:19px}
+@media (hover:hover) {
+  #home #calendarOpen:enabled:hover {background:#accbff25;color:var(--blue)}
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  #calendarOpen svg {transition:transform .19s var(--ease-out)}
+  #calendarOpen:enabled:hover svg {transform:translateY(-1px)}
+}
+/* One alpine panorama in three lights. The night scene is #home's default. */
+#home[data-sky=morning] {--sky-position:0%}
+#home[data-sky=day] {--sky-position:50%}
+#home[data-sky=sunset] {--sky-position:100%}
+#home:is([data-sky=morning],[data-sky=day],[data-sky=sunset]) {
+  background-image:url(assets/daylight.svg);
+  background-position:var(--sky-position) top;
+  background-size:300% auto;
+}
+#home[data-sky]:not([data-sky=night]) :is(.head h1,.head .icon-button,#calendarOpen,#commonRules,#commonHours,#commonHours span,#commonDays,#commonRules .schedule-label,#commonRules .chevron) {
+  color:#11233c;text-shadow:0 1px 5px #fff4;
+}
+#home[data-sky]:not([data-sky=night]) .head :is(.icon-button,#calendarOpen):enabled:hover {background:#14315a1a}
+#home[data-sky]:not([data-sky=night]) #commonRules:enabled:hover {
+  background:radial-gradient(150px 100px at var(--sky-x,72%) var(--sky-y,50%),#fff9d959,transparent),#fff6ed0f;
+}
+#home[data-sky]:not([data-sky=night]) :is(.icon-button,#calendarOpen,#commonRules):focus-visible {
+  outline-color:#11233c;outline-offset:-3px;
+}

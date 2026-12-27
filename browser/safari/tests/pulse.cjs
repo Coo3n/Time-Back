@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict');
+const {safariPulse}=require('../extension/pulse.js');
+const tab={url:'https://www.youtube.com/watch?v=x',active:true,windowId:1,audible:true,mutedInfo:{muted:false}};
+let p=safariPulse([tab],{id:1,focused:false,state:'minimized'},['youtube.com']);
+assert.equal(p.focused,false);assert.equal(p.tabs[0].audible,true);
+p=safariPulse([{...tab,mutedInfo:{muted:true}}],{id:1,focused:true},['youtube.com']);assert.equal(p.tabs[0].audible,false);
+p=safariPulse([{...tab,audible:undefined}],{id:1,focused:true},['youtube.com']);assert.equal(p.audioSupported,false);
+assert.equal(safariPulse([tab],{id:2,focused:true},['youtube.com']).tabs[0].active,false);
+assert.equal(safariPulse([tab],{id:1,focused:true},['other.test']).tabs.length,0);
+console.log('PASS: Safari pulse activity/audio/mute/capability and domain filtering');

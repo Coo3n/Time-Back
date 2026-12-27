@@ -1,0 +1,28 @@
+/* In pywebview only the free portion of the title bar drags the window. */
+#windowBar .pywebview-drag-region {flex:1;height:100%}
+body[data-platform=windows] {font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+html:has(body[data-platform=windows]),
+body.native[data-platform=windows],
+body.native[data-platform=windows] .device {border-radius:0}
+body[data-platform=windows] #home .icon-button {right:auto;left:-14px}
+body[data-platform=windows] #windowBar {
+  top:0;gap:0;padding:0;flex-direction:row-reverse;color:var(--ink)
+}
+body[data-platform=windows] #windowBar .pywebview-drag-region {pointer-events:auto}
+body[data-platform=windows] .device:has(#home.on:not([inert])) #windowBar .pywebview-drag-region {margin-left:52px}
+body[data-platform=windows] .device:has(#home.on[data-sky]:not([data-sky=night])):not(:has(.settings-page)) #windowBar {color:#11233c}
+body[data-platform=windows] #windowBar button {
+  position:relative;display:grid;place-items:center;transition-property:background-color;
+  width:44px;height:32px;background:transparent;box-shadow:none;border-radius:0;
+}
+body[data-platform=windows] #windowBar button:disabled {display:none}
+body[data-platform=windows] #windowBar button:focus-visible {outline-color:currentColor;outline-offset:-3px}
+body[data-platform=windows] #windowBar button::before,
+body[data-platform=windows] #windowBar button::after {
+  content:"";position:absolute;inset:auto;width:12px;height:1.25px;background:currentColor;
+}
+body[data-platform=windows] #windowBar button:first-child::before {transform:rotate(45deg)}
+body[data-platform=windows] #windowBar button:first-child::after {transform:rotate(-45deg)}
+body[data-platform=windows] #windowBar button:nth-child(2)::after {display:none}
+body[data-platform=windows] #windowBar button:enabled:hover {background:#98aace40;box-shadow:none}
+body[data-platform=windows] #windowBar button:first-child:hover {background:#c42b1c;color:white}

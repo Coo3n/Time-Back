@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Time Back</title>
+<link rel="icon" type="image/png" sizes="96x96" href="assets/time-back.png">
+<link rel="stylesheet" href="app.css"><link rel="stylesheet" href="dusk.css"><link rel="stylesheet" href="layout.css"><link rel="stylesheet" href="interactions.css"><link rel="stylesheet" href="sky.css"><link rel="stylesheet" href="calendar.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="window.css"></head><body class="native"><svg aria-hidden="true" style="display:none"><defs><symbol id="power" viewBox="0 0 24 24"><path d="M12 2v9m-6-6a9 9 0 1 0 12 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol><symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="14" y="3" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="14" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="14" y="14" width="7" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol><symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 6v6l4 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol><symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol><symbol id="game" viewBox="0 0 24 24"><path d="M7 6h10c3 0 5 12 2 12-2 0-3-4-4-4H9c-1 0-2 4-4 4C2 18 4 6 7 6Z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6 10h4M8 8v4M16 9h.1M18 11h.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol></defs></svg>
+<main class="stage">
+<section class="device" aria-label="Time Back"><div class="chrome" id="windowBar"><button aria-label="Закрыть окно" onclick="nativeCall('close')"></button><button aria-label="Свернуть окно" onclick="nativeCall('minimize')"></button><button disabled aria-label="Размер окна фиксирован"></button><span class="pywebview-drag-region" aria-hidden="true"></span></div>
+<div class="screen on" id="home">
+  <div class="head">
+    <h1>Time Back</h1>
+    <button id="calendarOpen" hidden aria-label="Статистика по дням" title="Статистика по дням" onclick="showCalendar()" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M8 14h.25m3.75 0h.25m3.75 0h.25M8 17.5h.25m3.75 0h.25"/></svg>
+    </button>
+    <button class="icon-button" aria-label="Настройки" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><circle cx="12" cy="12" r="3.3"/><path d="M10 2h4l.6 2.5 2 .9 2.2-1.2 2.1 3.4-1.7 1.8.2 2.1 2.3 1-.9 3.9-2.5-.1-1.5 1.7.5 2.4-3.6 1.6-1.5-2-2.2-.3-1.6 1.9L5 19.5l.8-2.3-1.2-1.9-2.4-.2-.3-3.9 2.4-.7.6-2.1L3.5 6.5l2.8-2.8 2 1.5 1.2-.6Z"/></svg>
+    </button>
+  </div>
+  <button id="commonRules" onclick="edit('common','home')" disabled aria-labelledby="commonTitle" aria-describedby="commonHours commonDays">
+    <span class="schedule-label"><span id="commonTitle">Часы доступа</span><span class="chevron" aria-hidden="true">›</span></span>
+    <strong id="commonHours"></strong><span id="commonDays"></span>
+  </button>
+  <div class="today-head">
+   <button class="nav-row" onclick="show('list')" disabled>Приложения и сайты <span class="chevron" aria-hidden="true">›</span></button>
+   <button id="homeAdd" title="Добавить" aria-label="Добавить" aria-haspopup="menu" aria-expanded="false" onclick="addMenu(this)" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+  </div>
+  <div id="todayList" role="group" aria-label="Личные расписания и таймеры">Подключение…</div>
+  <footer class="home-actions">
+   <button id="homeNotice" hidden></button>
+   <div id="lockHint" role="status">Подключение…</div>
+   <div class="power-actions">
+   <button id="togglePower" onclick="togglePower()" disabled aria-describedby="lockHint">
+    <svg aria-hidden="true"><use href="#power"/></svg><span id="toggleTitle">Включить</span>
+   </button>
+   <button id="lockAll" aria-haspopup="dialog" aria-describedby="lockHint" onclick="lockAll()" disabled>
+    <span class="lock-copy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>
+    </span>
+   </button>
+   </div>
+   <button id="emergency" onclick="emergencyPause()" hidden>Экстренная пауза · 15 мин</button>
+  </footer>
+</div>
+<div class="screen" id="list"><div class="head"><h2>Приложения и сайты</h2><button class="header-link" onclick="show('home')">Готово</button></div><div class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input id="searchInput" placeholder="Найти приложение или сайт" aria-label="Поиск приложений и сайтов" oninput="filter()"></div><div class="filters" aria-label="Тип элементов"><button class="selected" data-filter="all" onclick="setFilter(this)">Все · 3</button><button data-filter="app" onclick="setFilter(this)">Приложения · 2</button><button data-filter="site" onclick="setFilter(this)">Сайты · 1</button></div><div class="items"><p class="empty">Загрузка…</p></div><div class="bottom-actions"><button class="secondary preset-trigger" onclick="show('presets')" aria-label="Готовые наборы"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>Наборы</span></button><button id="addButton" class="primary" onclick="addMenu()">Добавить</button></div></div>
+<div class="screen" id="editor"><div class="head"><div class="title-app"><button class="back" aria-label="Назад" onclick="show('list')">‹</button><h2 id="editorTitle">YouTube</h2></div><button class="header-link" onclick="savePreview()">Сохранить</button></div><p id="editorLockNotice" class="hint" hidden></p><div class="settings-scroll">
+<select id="draftPicker" aria-label="Настроить новый ресурс" hidden onchange="switchDraft(this)"></select>
+<p class="hint" id="editorScope"></p>
+<button id="jumpToBudget" class="header-link" onclick="jumpToBudget()">К лимиту в день <span aria-hidden="true">↓</span></button>
+<div class="setting"><span>Когда можно пользоваться</span><button class="switch" role="switch" aria-label="Когда можно пользоваться" aria-controls="hoursPanel" aria-checked="true" onclick="toggleSection(this,'hoursPanel')"></button></div>
+<div id="hoursPanel">
+ <div id="scheduleInfo" hidden>
+  <p class="hint" id="scheduleExplanation"></p>
+  <details id="accessPreview"><summary>Часы доступа</summary><p id="accessTimes"></p></details>
+  <button class="header-link" onclick="replaceSchedule()">Заменить расписание</button>
+ </div>
+ <div id="scheduleFields">
+
+ <div id="slots">
+  <div class="slot" role="group" aria-label="Часы доступа">
+   <div class="time-row"><span>С</span><input type="time" required aria-label="Начало"><span>до</span><input type="time" required aria-label="Конец">
+   </div>
+   <div class="daylight" id="daylight" aria-hidden="true">
+     <div class="hour-strip"><i></i><i></i></div>
+     <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+   </div>
+   <div class="days" role="group" aria-label="Дни начала доступа"><button>Пн</button><button>Вт</button><button>Ср</button><button>Чт</button><button>Пт</button><button>Сб</button><button>Вс</button></div>
+   <span id="slotNote" class="slot-note" aria-live="polite" hidden></span>
+  </div>
+ </div>
+ </div>
+</div>
+<div class="divider"></div>
+<div class="setting"><h3 id="budgetHeading" tabindex="-1">Лимит в день</h3><button id="budgetSwitch" class="switch" role="switch" aria-labelledby="budgetHeading" aria-controls="budgetPanel" aria-checked="true" onclick="toggleSection(this,'budgetPanel')"></button></div>
+<div id="budgetPanel">
+ <div class="budget"><button onclick="setBudget(this,15)">15 мин</button><button class="selected" onclick="setBudget(this,30)">30 мин</button><button onclick="setBudget(this,60)">1 час</button><button onclick="customBudget(this)">Свой</button></div>
+ <p class="hint" id="budgetHint"></p>
+</div>
+<div id="audioPanel"><div class="divider"></div><div class="setting"><span>Учитывать звук в фоне <button aria-label="Как учитывается звук" title="Когда включено, время со звуком учитывается даже в фоновой вкладке." onclick="toast('Со звуком время идёт и в фоне. Пауза или выключенный звук останавливают фоновый отсчёт.')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg></button></span><button class="switch" role="switch" aria-label="Учитывать звук в фоне" aria-checked="true" onclick="toggleSwitch(this)"></button></div></div>
+<div id="siteLimitNotice" hidden></div>
+</div>
+<div class="foot"><button class="secondary" onclick="resetCommon()">Вернуть общие правила</button><p id="commonSummary" class="common-summary"></p></div></div>
+<div class="screen" id="presets"><div class="head"><div class="title-app"><button class="back" aria-label="Назад" onclick="show('list')">‹</button><h2>Готовые наборы</h2></div></div><p class="presets-intro">Выбери набор и оставь только нужное.</p><div class="items preset-list" aria-label="Категории ограничений"></div></div><div class="toast" role="status" id="toast"></div></section></main>
+<template id="sitePicker">
+  <div class="head"><h2>Добавить сайт</h2><button class="header-link" type="button">Отмена</button></div>
+  <form class="site-address">
+    <input type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+      aria-label="Адрес сайта" aria-describedby="siteAddressError" placeholder="Адрес сайта или ссылка">
+    <button class="primary" type="submit" disabled>Добавить</button>
+  </form>
+  <p id="siteAddressError" class="field-error" role="alert" hidden></p>
+  <h3 id="siteCategoryTitle">Категории</h3>
+  <div class="items site-categories" role="group" aria-labelledby="siteCategoryTitle"></div>
+</template>
+<script src="interactions.js"></script><script src="sky.js"></script><script src="app.js"></script><script src="calendar.js"></script></body></html>
