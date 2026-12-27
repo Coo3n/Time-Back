@@ -9,8 +9,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'Build the Windows installer on Windows.' }
-$python = (Get-Command python.exe -CommandType Application).Source
-$compiler = Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue
+# Use the first match on PATH. WindowsApps may provide another python.exe alias.
+$python = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+$compiler = Get-Command ISCC.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 $iscc = if ($compiler) { $compiler.Source } else { Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
 if (-not (Test-Path -LiteralPath $iscc)) { throw 'Install Inno Setup 6.3 or newer.' }
 $output = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
