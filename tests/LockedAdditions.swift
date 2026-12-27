@@ -52,6 +52,18 @@ import Foundation
         precondition(abs(expiry.timeIntervalSince(focus.now)-900)<1)
         precondition(!focus.rules.closed(at:expiry.addingTimeInterval(-1),target:"domain:example.com",usedSeconds:880))
         precondition(focus.rules.closed(at:expiry,target:"domain:example.com",usedSeconds:880))
+        var recovered = try JSONDecoder().decode(Rules.self, from: JSONEncoder().encode(focus.rules))
+        precondition(!recovered.releaseAfterRestart(session: nil), "An unavailable identifier is not a reboot")
+        precondition(!recovered.releaseAfterRestart(session: focus.rules.lockedBoot), "Restarting the UI or agent must preserve the lock")
+        precondition(recovered == focus.rules)
+        precondition(recovered.releaseAfterRestart(session: "next-boot"))
+        var expected = focus.rules
+        expected.enabled = false
+        expected.lockedBoot = nil
+        expected.pauseUntil = nil
+        precondition(recovered == expected, "Reboot releases the lock and pause, preserving all rules and the emergency date")
+        recovered.enabled = true
+        precondition(!recovered.releaseAfterRestart(session: "another-boot") && recovered.enabled)
         focus.emergency()
         precondition(focus.rules.pauseUntil == until)
         var after = focus.rules

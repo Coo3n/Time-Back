@@ -66,6 +66,25 @@ import Foundation
         let stored = try JSONSerialization.jsonObject(with: Data(contentsOf:
             folder.appendingPathComponent("attempt-days.json"))) as? [String:[String:Int]]
         precondition(stored == updated, "Only anonymous daily totals may persist")
+        let boundary = Calendar(identifier: .gregorian).startOfDay(for: tomorrow)
+        let midnight = AttemptTracker(folder: folder)
+        for offset in -58...2 {
+            midnight.sample(now: boundary.addingTimeInterval(Double(offset)), enabled: true, running: [], blocked: [])
+        }
+        let shortDays = try log.days()
+        precondition(shortDays == updated, "Seconds on opposite sides of midnight cannot combine into a monitored minute")
+        for offset in 3...60 {
+            midnight.sample(now: boundary.addingTimeInterval(Double(offset)), enabled: true, running: [], blocked: [])
+        }
+        let observed = try log.days()
+        precondition(observed["2026-12-27"]?["minutes"] == 1, "The new day needs its own 60 observed seconds")
+        let split = AttemptTracker(folder: folder)
+        for offset in stride(from: -60, through: -1, by: 1) {
+            split.sample(now: boundary.addingTimeInterval(Double(offset)), enabled: true, running: [], blocked: [])
+        }
+        split.sample(now: boundary.addingTimeInterval(2), enabled: true, running: [], blocked: [])
+        let splitDays = try log.days()
+        precondition(splitDays["2026-12-26"]?["minutes"] == 3 && splitDays["2026-12-27"]?["minutes"] == 1)
         print("PASS: local days, deduplication, process relaunch, pause, sleep, privacy and concurrent increments")
         #endif
     }

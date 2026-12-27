@@ -721,10 +721,7 @@ function edit(key,origin=key==='common'?'home':'list'){
   s.days.length?[{start:s.start,end:s.end,days:s.days},...(s.extraSlots||[])]:[];
  showSchedule(slots);
  initialSlots=JSON.stringify(slotRows().map(readSlot));
- const options=document.querySelectorAll('.budget button');
- const index=[15,30,60].indexOf(budget);
- options[3].textContent=index<0?budget+' мин':'Свой';
- setBudget(options[index<0?3:index],budget);
+ selectBudget(budget);
 
  const common=effective('common');
  document.getElementById('commonSummary').textContent=scheduleSummary(common)+(common.limitMinutes&&common.scheduleEnabled?' · '+common.limitMinutes+' мин/день':'');
@@ -741,7 +738,20 @@ function setBudget(button,n){
  });
  updateBudgetHint();
 }
-async function customBudget(button){let value=await inputDialog('Лимит в день','От 1 до 1440 минут',String(budget),'number');if(value!==null){let n=Number(value);if(!Number.isInteger(n)||n<1||n>1440)return toast('Укажи от 1 до 1440 минут','error');button.textContent=n+' мин';setBudget(button,n)}}
+function selectBudget(minutes){
+ const options=document.querySelectorAll('.budget button');
+ const index=[15,30,60].indexOf(minutes);
+ options[3].textContent=index<0?minutes+' мин':'Свой';
+ setBudget(options[index<0?3:index],minutes);
+}
+async function customBudget(){
+ const validate=value=>{
+  const minutes=Number(value);
+  return value&&(!Number.isInteger(minutes)||minutes<1||minutes>1440)?'Укажи целое число от 1 до 1440.':'';
+ };
+ const value=await inputDialog('Лимит в день','От 1 до 1440 минут',String(budget),'number',null,validate);
+ if(value!==null)selectBudget(Number(value));
+}
 let editorBaseline=null,editorSaving=false;
 function editorValue(){
  const switches=document.querySelectorAll('#editor .switch'),scheduleEnabled=switches[0].getAttribute('aria-checked')==='true';
@@ -766,6 +776,7 @@ function configureEditorState(){
  const save=document.querySelector('#editor .header-link');
  setText(save,locked?'Готово':addition?addition.keys.length>1?'Закрепить все':'Закрепить':'Сохранить');
  save.disabled=editorSaving;
+ document.querySelector('#editor .back').disabled=editorSaving;
  const reset=document.querySelector('#editor .foot button');
  reset.hidden=locked||!!addition||!state.rules.schedules?.[current];reset.disabled=locked||editorSaving;
  document.querySelector('#editor .foot').hidden=reset.hidden;
@@ -855,8 +866,15 @@ async function savePreview(){
 }
 async function resetCommon(){
  if(state.locked||editorSaving)return;
- const key=current;
- try{await nativeCall('resetTarget',{key});await refresh();if(current===key){const trigger=editorTrigger;edit(key,editorOrigin);editorTrigger=trigger}toast('Применены общие правила','success')}catch(e){toast(e.message,'error')}
+ const key=current,trigger=editorTrigger;
+ editorSaving=true;configureEditorState();
+ try{
+  await nativeCall('resetTarget',{key});
+  await refresh();
+ }catch(e){toast(e.message,'error');return}
+ finally{editorSaving=false;configureEditorState()}
+ edit(key,editorOrigin);editorTrigger=trigger;
+ toast('Применены общие правила','success');
 }
 async function emergencyPause(){
  if(!state.locked||!state.emergencyAvailable)return;
@@ -883,7 +901,16 @@ function overlay(title){
  const previous=document.activeElement;document.querySelectorAll('.screen').forEach(e=>e.inert=true);
  panel.addEventListener('keydown',e=>{if(e.key==='Escape'&&panel.classList.contains('settings-page')){e.preventDefault();panel.remove()}});
  const remove=panel.remove.bind(panel);panel.remove=()=>{remove();document.querySelectorAll('.screen').forEach(e=>e.inert=false);if(previous?.isConnected)previous.focus()};
- panel.addEventListener('keydown',event=>{if(event.key!=='Tab')return;const controls=[...panel.querySelectorAll('button:not(:disabled),input,summary')].filter(e=>e.offsetParent!==null);if(!controls.length){event.preventDefault();return}const first=controls[0],last=controls.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===panel)){event.preventDefault();last.focus()}else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===panel)){event.preventDefault();first.focus()}});
+ panel.addEventListener('keydown',event=>{
+  if(event.key!=='Tab')return;
+  const controls=[...panel.querySelectorAll('button,input,select,summary')].filter(e=>!e.disabled&&e.tabIndex>=0&&e.offsetParent!==null);
+  if(!controls.length){event.preventDefault();return}
+  const first=controls[0],last=controls.at(-1);
+  if(document.activeElement===panel||document.activeElement===(event.shiftKey?first:last)){
+   event.preventDefault();
+   (event.shiftKey?last:first).focus();
+  }
+ });
  let heading=document.createElement('h3');heading.textContent=title;panel.append(heading);document.querySelector('.device').append(panel);panel.focus();return panel;
 }
 function button(text,css,handler){let b=document.createElement('button');b.type='button';b.textContent=text;b.className=css;b.onclick=handler;return b}

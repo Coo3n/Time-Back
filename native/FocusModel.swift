@@ -21,31 +21,17 @@ final class Focus: ObservableObject {
     private let service = SMAppService.agent(plistName: "local.timeback.agent.plist")
     #if DEBUG_PREVIEW
     let preview = true
+    private let boot: String? = "preview-session"
     #else
     let preview = false
+    private let boot = Rules.bootSession
     #endif
     private var timer: AnyCancellable?
     private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("FocusWindow", isDirectory: true)
     private var file: URL { folder.appendingPathComponent("native-rules.json") }
-    private let boot = Bundle.main.bundleIdentifier == "local.focuswindow.preview"
-        ? "preview-session" : Focus.bootSession()
-    var locked: Bool { boot != nil && rules.enabled && rules.lockedBoot == boot }
+    var locked: Bool { rules.enabled && rules.lockedBoot != nil }
     var emergencyAvailable: Bool { rules.emergencyDay != dayKey(now) && !rules.paused(at: now) }
-
-    nonisolated static func bootSession() -> String? {
-        var size = 0
-        if sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 {
-            var bytes = [CChar](repeating: 0, count: size)
-            if sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 {
-                return String(cString: bytes)
-            }
-        }
-        var bootTime = timeval()
-        size = MemoryLayout<timeval>.size
-        guard sysctlbyname("kern.boottime", &bootTime, &size, nil, 0) == 0 else { return nil }
-        return "boot-\(bootTime.tv_sec)-\(bootTime.tv_usec)"
-    }
 
     private func dayKey(_ date: Date) -> String {
         let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
@@ -63,13 +49,8 @@ final class Focus: ObservableObject {
         if let data = (try? Data(contentsOf: file)) ?? (try? Data(contentsOf: previous)),
            let saved = try? JSONDecoder().decode(Rules.self, from: data) {
             rules = saved
-            if let lockedBoot = rules.lockedBoot, lockedBoot != boot {
-                rules.enabled = false
-                rules.lockedBoot = nil
-                rules.pauseUntil = nil
-            }
             // Reading legacy rules should not rewrite them or alter their modification time.
-            if saved != rules { save(rules) }
+            if rules.releaseAfterRestart(session: boot) { save(rules) }
             else { tick() }
         }
         names = UserDefaults.standard.dictionary(forKey: "appNames") as? [String: String] ?? [:]

@@ -117,6 +117,7 @@
       const name=monthName.format(first);
       heading.textContent=name[0].toUpperCase()+name.slice(1)+' '+first.getFullYear();
       grid.setAttribute('aria-label','Попытки открытия за месяц · '+heading.textContent);
+      const hadNextFocus=document.activeElement===later;
       later.disabled=key(first).slice(0,7)===key(today).slice(0,7);
       grid.replaceChildren();
       for(let d=first;d.getMonth()===first.getMonth();d=day(d,1)){
@@ -134,6 +135,7 @@
       }
       grid.classList.toggle('cal-six',grid.childElementCount+(first.getDay()+6)%7>35);
       showDay(selected);
+      if(hadNextFocus&&later.disabled)grid.querySelector('[aria-pressed=true]').focus();
       if(problem)trend.replaceChildren();
       else compare(trend,days,today);
     }

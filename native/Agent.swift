@@ -43,14 +43,7 @@ func tick() {
     var blockedPIDs = Set<pid_t>()
     if let data = try? Data(contentsOf: rulesFile), var rules = try? JSONDecoder().decode(Rules.self, from: data) {
         // A restart releases strict mode without losing the schedule.
-        var bootTime = timeval()
-        var size = MemoryLayout<timeval>.size
-        if sysctlbyname("kern.boottime", &bootTime, &size, nil, 0) == 0,
-           let last = try? FileManager.default.attributesOfItem(atPath: rulesFile.path)[.modificationDate] as? Date,
-           rules.lockedBoot != nil, last.timeIntervalSince1970 < Double(bootTime.tv_sec) {
-            rules.lockedBoot = nil
-            rules.enabled = false
-            rules.pauseUntil = nil
+        if rules.releaseAfterRestart(session: Rules.bootSession) {
             try? JSONEncoder().encode(rules).write(to: rulesFile, options: .atomic)
         }
         if previous != rules { attempts.removeAll(); previous = rules }

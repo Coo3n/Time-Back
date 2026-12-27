@@ -65,6 +65,7 @@ final class AttemptTracker {
     private var previousPIDs: Set<pid_t>?
     private var lastSite: Date?
     private var lastSample: Date?
+    private var observedDay: Date?
     private var remainder: TimeInterval = 0
     private var active = false
 
@@ -101,14 +102,25 @@ final class AttemptTracker {
         active = enabled
         consumeSignal(now: now)
         // Count observed time only, excluding sleep, service interruptions and pauses.
-        if enabled, let lastSample {
-            let elapsed = now.timeIntervalSince(lastSample)
-            if (0...5).contains(elapsed) { remainder += elapsed }
-            if remainder >= 60 {
-                log.record(.minute, at: lastSample)
-                remainder -= 60
+        if enabled, let lastSample, (0...5).contains(now.timeIntervalSince(lastSample)) {
+            let calendar = Calendar(identifier: .gregorian)
+            let today = calendar.startOfDay(for: now)
+            // A timer tick can straddle midnight. Credit the old day first,
+            // then start the new day's counter even after a pause or sleep.
+            if lastSample < today {
+                observe(today.timeIntervalSince(lastSample), on: calendar.startOfDay(for: lastSample))
             }
+            observe(now.timeIntervalSince(max(lastSample, today)), on: today)
         }
         lastSample = enabled ? now : nil
+    }
+
+    private func observe(_ seconds: TimeInterval, on day: Date) {
+        if day != observedDay { observedDay = day; remainder = 0 }
+        remainder += seconds
+        if remainder >= 60 {
+            log.record(.minute, at: day)
+            remainder -= 60
+        }
     }
 }

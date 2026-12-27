@@ -104,6 +104,30 @@ struct Rules: Codable, Equatable {
     var emergencyDay: String?
     var pauseUntil: Double?
 
+    // Both the agent and the editor must use the same boot identifier.
+    // A rules file's modification time can change independently of a reboot.
+    static let bootSession: String? = {
+        var size = 0
+        if sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 {
+            var bytes = [CChar](repeating: 0, count: size)
+            if sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 {
+                return String(cString: bytes)
+            }
+        }
+        var bootTime = timeval()
+        size = MemoryLayout<timeval>.size
+        guard sysctlbyname("kern.boottime", &bootTime, &size, nil, 0) == 0 else { return nil }
+        return "boot-\(bootTime.tv_sec)-\(bootTime.tv_usec)"
+    }()
+
+    mutating func releaseAfterRestart(session: String?) -> Bool {
+        guard let session, let lockedBoot, lockedBoot != session else { return false }
+        self.lockedBoot = nil
+        enabled = false
+        pauseUntil = nil
+        return true
+    }
+
     func paused(at date: Date) -> Bool {
         (pauseUntil ?? 0) > date.timeIntervalSince1970
     }

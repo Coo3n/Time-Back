@@ -75,7 +75,10 @@ const assert = require('node:assert/strict');
           window.draft=null;
         }
         if(action==='addPreset'){presetCalls.push(structuredClone(payload));r.domains.push(...payload.ids)}
-        if(action==='resetTarget')delete r.schedules[payload.key];
+        if(action==='resetTarget'){
+          if(window.delayReset)await new Promise(resolve=>window.finishReset=resolve);
+          delete r.schedules[payload.key];
+        }
         if(action==='removeTarget')r.domains=r.domains.filter(x=>'domain:'+x!==payload.key);
         if(action==='vpnGuard')r.vpnGuard=payload.enabled;
         if(action==='connectSites')Object.assign(s.systemSites,{connected:true,canDisconnect:true});
@@ -215,7 +218,13 @@ const assert = require('node:assert/strict');
     assert.equal(await timer.getAttribute('aria-checked'),'true');
     assert.match(await p.locator('#commonSummary').innerText(),/19:00–00:30/);
     await shot('timer-only');
+    await p.evaluate(()=>window.delayReset=true);
     await p.getByRole('button',{name:'Вернуть общие правила'}).click();
+    assert.ok(await p.locator('#editor .back').isDisabled());
+    assert.ok(await p.locator('#editor .foot button').isDisabled());
+    assert.ok(await timer.isDisabled());
+    assert.ok(await p.locator('#editor .head .header-link').isDisabled());
+    await p.evaluate(()=>{window.delayReset=false;window.finishReset()});
     await p.locator('#editor .foot button').waitFor({state:'hidden'});
     assert.equal(await start.inputValue(),'19:00');
     await save();
@@ -703,6 +712,20 @@ const assert = require('node:assert/strict');
     await p.locator('#editor .back').click();await p.locator('.overlay .primary').click();
     await row.filter({hasText:'Twitch'}).click();
     await p.locator('#editor .switch').nth(1).click();
+    await p.locator('#editor .budget button').last().click();
+    for(const invalid of ['0','1.5','1441']){
+      const field=p.locator('.input-sheet input');
+      await field.fill(invalid);await field.press('Enter');
+      assert.equal(await field.inputValue(),invalid);
+      assert.equal(await field.getAttribute('aria-invalid'),'true');
+      assert.ok(await p.locator('.input-sheet .primary').isDisabled());
+      assert.ok(await p.locator('.input-sheet .field-error').isVisible());
+    }
+    await shot('invalid-minutes');
+    await p.locator('.input-sheet input').fill('15');
+    await p.locator('.input-sheet .primary').click();
+    assert.equal(await p.locator('#editor .budget .selected').innerText(),'15 мин');
+    assert.equal(await p.locator('#editor .budget button').last().innerText(),'Свой');
     await p.locator('#editor .budget button').last().click();
     await p.locator('.input-sheet input').fill('47');await shot('minutes');
     await p.locator('.input-sheet .primary').click();
