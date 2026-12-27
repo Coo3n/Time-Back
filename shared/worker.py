@@ -69,13 +69,19 @@ class UsageRuntime:
         except OSError as issue:
             self.error = 'Прокси: ' + str(issue)
 
+    def _today_seconds(self, now):
+        # A request can arrive before the first tick after midnight or resume.
+        snapshot = self.snapshot
+        return snapshot.get('seconds', {}) if snapshot.get('date') == now.strftime('%Y-%m-%d') else {}
+
     def blocks(self, host):
-        return proxy_blocks(self.rules, host, datetime.now(), self.snapshot.get('seconds', {}))
+        now = datetime.now()
+        return proxy_blocks(self.rules, host, now, self._today_seconds(now))
 
     def block_notice(self, host):
-        rules, snapshot = self.rules, self.snapshot
+        rules, now = self.rules, datetime.now()
         key = target_for_host(rules, host)
-        return notice(rules, key, datetime.now(), snapshot.get('seconds', {}).get(key, 0)) if key else {}
+        return notice(rules, key, now, self._today_seconds(now).get(key, 0)) if key else {}
 
     def tick(self, activity=None):
         self.ensure_proxy()

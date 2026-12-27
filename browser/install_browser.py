@@ -8,7 +8,7 @@ import sys
 
 def install():
     root = Path(__file__).resolve().parents[1]
-    extension_id = (root / 'browser/extension-id.txt').read_text().strip()
+    extension_id = (root / 'browser/extension-id.txt').read_text(encoding='ascii').strip()
     origin = 'chrome-extension://' + extension_id + '/'
     if sys.platform == 'darwin':
         folder = Path.home() / 'Library/Application Support/FocusWindow'

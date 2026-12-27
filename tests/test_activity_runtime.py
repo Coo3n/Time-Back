@@ -8,6 +8,23 @@ from shared.worker import UsageRuntime
 
 
 class ActivityRuntime(unittest.TestCase):
+    def test_proxy_forgets_yesterdays_quota_before_first_tick(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(UsageRuntime, 'ensure_proxy'), \
+                patch('shared.worker.datetime') as clock:
+            runtime = UsageRuntime(Path(folder) / 'rules.json')
+            self.addCleanup(runtime.store.close)
+            runtime.rules.update(enabled=True, domains=['example.test'], start='23:00',
+                                 end='01:30', days=[0], limitMinutes=5)
+            runtime.snapshot = dict(date='2026-12-21', seconds={'domain:example.test': 300})
+            clock.now.return_value = datetime(2026, 12, 21, 23, 59, 59)
+            self.assertTrue(runtime.blocks('example.test'))
+            self.assertEqual(runtime.block_notice('example.test')['reason'], 'limit')
+            clock.now.return_value = datetime(2026, 12, 22)
+            self.assertFalse(runtime.blocks('example.test'))
+            clock.now.return_value = datetime(2026, 12, 22, 1, 30)
+            self.assertTrue(runtime.blocks('example.test'))
+            self.assertEqual(runtime.block_notice('example.test')['reason'], 'schedule')
+
     def test_safari_selected_tab_without_extension(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(UsageRuntime, 'ensure_proxy'), \
                 patch('shared.worker.datetime') as clock, patch('shared.worker.time.monotonic') as elapsed:

@@ -125,7 +125,7 @@ function pauseMedia() {
 
 bridge.onMessage.addListener((message, sender, reply)=>{
   if (sender.id !== bridge.id || window !== window.top) return;
-  if (message.type === 'timeback-block') return pauseMedia();
+  if (message.type === 'timeback-block' && message.host === location.hostname) return pauseMedia();
   if (message.type !== 'timeback-series') return;
   const matched = seriesPage();
   reply(matched);

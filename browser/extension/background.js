@@ -9,6 +9,7 @@ const aliases = {
   'discord.com':['discord.gg','discordapp.com','discordapp.net','discord.media','discordcdn.com']
 };
 function match(host) {
+  host = host.replace(/\.+$/, '');
   const matches = domain => host === domain || host.endsWith('.' + domain);
   return rules.filter(r=>matches(r.domain)).sort((a,b)=>b.domain.length-a.domain.length)[0] ||
     rules.find(r=>aliases[r.domain]?.some(matches)) || rules.find(r=>r.domain==='*');
@@ -55,7 +56,7 @@ async function pulse() {
         const url = webPage(tab);
         if (!url) continue;
         if (typeof tab.audible === 'boolean' && typeof tab.mutedInfo?.muted === 'boolean') audioSupported = true;
-        const host = url.hostname.replace(/\.$/, '');
+        const host = url.hostname;
         if (!match(host)) continue;
         const active = tab.active === true && tab.windowId === win.id;
         const audible = tab.audible === true && tab.mutedInfo?.muted === false;
@@ -117,6 +118,19 @@ async function applyRules(message) {
       action:r.blocked ? {type:'redirect',redirect:{url:blockedNavigation(r)}} : {type:'allow'},
       condition:r.domain === '*' ? {regexFilter:'^https?://',resourceTypes:['main_frame']} :
         {urlFilter:'||'+r.domain+'^',resourceTypes:['main_frame']}}));
+    // The DNR separator ^ does not match the final dot of a fully qualified
+    // hostname. Mirror the live tab policy, including aliases below direct rules.
+    for (const [i, rule] of rules.entries()) {
+      if (rule.domain === '*') continue;
+      const {priority, action} = addRules[i];
+      const addHost = (domain, weight) => addRules.push({id:addRules.length+1, priority:weight, action,
+        condition:{urlFilter:'||'+domain+'^', resourceTypes:['main_frame']}});
+      addHost(rule.domain + '.', priority);
+      for (const alias of aliases[rule.domain] || []) {
+        addHost(alias, 50);
+        addHost(alias + '.', 50);
+      }
+    }
     // A wildcard must not turn a BrowserGuard redirect or a refresh of
     // the local block screen into another extension navigation.
     if (rules.some(r=>r.domain === '*' && r.blocked)) {
@@ -133,8 +147,13 @@ async function applyRules(message) {
       if (!url) continue;
       const rule = match(url.hostname);
       if (rule?.blocked) {
-        try { await api.tabs.sendMessage(tab.id,{type:'timeback-block'}); } catch {}
-        await api.tabs.update(tab.id,{url:blockedPage(rule)});
+        try { await api.tabs.sendMessage(tab.id,{type:'timeback-block',host:url.hostname},{frameId:0}); } catch {}
+        // The user may have left this page or disabled the rule while we
+        // waited for its content script. Never overwrite a pending navigation.
+        const live = await api.tabs.get(tab.id);
+        const current = match(url.hostname);
+        if (live.url !== tab.url || live.pendingUrl || !current?.blocked) continue;
+        await api.tabs.update(tab.id,{url:blockedPage(current)});
       } else if (series?.blocked && (tab.active || tab.audible)) {
         const navigation = tab.active && seriesNavigation?.id === tab.id && Date.now() - seriesNavigation.at < 12000;
         // Rechecking the live document on each policy tick handles lazy players

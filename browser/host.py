@@ -114,7 +114,7 @@ def state_folder():
 
 
 def main():
-    manifest = json.loads((Path(__file__).parent / 'extension/manifest.json').read_text())
+    manifest = json.loads((Path(__file__).parent / 'extension/manifest.json').read_text(encoding='utf-8'))
     import hashlib, base64
     digest = hashlib.sha256(base64.b64decode(manifest['key'])).hexdigest()[:32]
     extension_id = ''.join(chr(ord('a') + int(c, 16)) for c in digest)
