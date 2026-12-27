@@ -6,12 +6,26 @@ assert.equal(safariBlockedTarget('about:blank',rules),null);
 assert.equal(safariBlockedTarget('file:///tmp/test.html',rules),null);
 assert.equal(safariBlockedTarget('https://sub.allowed.test/path',rules),null);
 assert.equal(safariBlockedTarget('https://video.test/x',rules).domain,'video.test');
+assert.equal(safariBlockedTarget('https://sub.allowed.test./x',rules),null);
+assert.equal(safariBlockedTarget('http://127.0.0.1:8876/_timeback/blocked?reason=limit',rules),null);
+const video=[{domain:'youtube.com',blocked:true},{domain:'*',blocked:false}];
+assert.equal(safariBlockedTarget('https://youtu.be/watch',video).domain,'youtube.com');
+assert.equal(safariBlockedTarget('https://r1.googlevideo.com./watch',video).domain,'youtube.com');
+assert.equal(safariBlockedTarget('https://youtu.be/watch',[...video,{domain:'youtu.be',blocked:false}]),null);
+assert.equal(safariBlockedTarget('https://notyoutube.com/',video),null);
 (async()=>{
  let calls=[],queries=0;
- const api={tabs:{query:async()=>{queries++;return [{id:1,url:'https://video.test'},{id:2,url:'https://sub.allowed.test'},{id:3,url:'safari-extension://id/blocked.html'},{id:4,url:'https://other.test'}]},
+ const tabs=[{id:1,url:'https://video.test'},{id:2,url:'https://sub.allowed.test'},{id:3,url:'safari-extension://id/blocked.html'},{id:4,url:'https://other.test'}];
+ const api={tabs:{query:async()=>{queries++;return tabs},get:async id=>tabs.find(tab=>tab.id===id),
  sendMessage:async(id,msg)=>{calls.push(['pause',id,msg.type]);if(id===4)throw Error('content script unavailable')},update:async(id,opts)=>{calls.push(['navigate',id,opts.url])}},runtime:{getURL:p=>'safari-extension://id/'+p}};
  await enforceSafariResponse(api,{healthy:false,targets:rules});assert.equal(queries,0);assert.deepEqual(calls,[]);
  await enforceSafariResponse(api,{healthy:true,targets:rules});assert.deepEqual(calls.map(c=>c.slice(0,2)),[['pause',1],['navigate',1],['pause',4],['navigate',4]]);
  calls=[];await enforceSafariResponse(api,{healthy:true,targets:[{domain:'video.test',blocked:false}]});assert.deepEqual(calls,[]);
+ let current=tabs[0].url;
+ api.tabs.get=async()=>({url:current});
+ api.tabs.sendMessage=async()=>{current='https://sub.allowed.test'};
+ await enforceSafariResponse(api,{healthy:true,targets:[{domain:'video.test',blocked:true}]});
+ assert.equal(current,'https://sub.allowed.test');
+ assert.deepEqual(calls,[],'Do not overwrite a new page after the previous page paused');
  console.log('PASS: Safari pauses/unloads matching blocked pages, preserves internal/allowed pages, ignores stale worker');
 })().catch(e=>{console.error(e);process.exitCode=1});

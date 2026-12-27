@@ -13,6 +13,8 @@ supported["audioSupported"] = true
 let wildcard = try SafariPulse.sanitize(supported, domains:["*"], now:100)
 check((wildcard["tabs"] as! [[String:Any]])[0]["host"] as? String == "*")
 check((wildcard["tabs"] as! [[String:Any]])[0]["audible"] as? Bool == true)
+let legacy = try SafariPulse.sanitize(message, domains:["*","*.youtube.com"], now:100)
+check((legacy["tabs"] as! [[String:Any]])[0]["host"] as? String == "youtube.com")
 check(!SafariPulse.boolean(1)); check(SafariPulse.boolean(true))
 check(SafariPulse.fresh(100.0, now:102));check(!SafariPulse.fresh(100.0, now:104));check(!SafariPulse.fresh(101.0, now:100))
 do { _ = try SafariPulse.sanitize(["schema":1,"tabs":Array(repeating:["host":"x"],count:501)], domains:["*"],now:1); fatalError("oversize accepted") } catch {}
