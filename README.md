@@ -5,14 +5,24 @@
 <p align="center">Часы доступа и дневные лимиты для приложений, игр и сайтов на macOS и Windows.</p>
 
 <p align="center">
+  <a href="https://coo3n.github.io/Time-Back/"><strong>Скачать Time Back</strong></a> ·
   <a href="docs/guide.md">Руководство</a> ·
-  <a href="native/STANDALONE-RUNTIME.md">Сборка для Mac</a> ·
-  <a href="windows/Install.ps1">Установщик Windows</a>
+  <a href="https://github.com/Coo3n/Time-Back/releases/latest">Последний выпуск</a>
 </p>
+
+Страница скачивания подбирает установщик для компьютера. Если браузер скрывает тип процессора Mac, проверь его в меню Apple → «Об этом Mac».
+
+| Система | Установщик | Как установить |
+| --- | --- | --- |
+| macOS 14+ · чип M | [Apple Silicon](https://github.com/Coo3n/Time-Back/releases/latest/download/TimeBack-Mac-Apple-Silicon.dmg) | Перетащи Time Back из DMG в «Программы» |
+| macOS 14+ · Intel | [Intel](https://github.com/Coo3n/Time-Back/releases/latest/download/TimeBack-Mac-Intel.dmg) | Перетащи Time Back из DMG в «Программы» |
+| Windows 10 и 11 · x64 | [Windows](https://github.com/Coo3n/Time-Back/releases/latest/download/TimeBack-Windows.exe) | Открой EXE и следуй подсказкам |
+
+Python уже в комплекте. На Windows установщик при необходимости загрузит WebView2. У сборок нет подписи издателя и нотариального заверения Apple, поэтому система может показать предупреждение. При обновлении [сначала подготовь приложение к замене](docs/guide.md#обновление-и-удаление).
 
 ![Как добавить сайт или категорию и закрепить правила в Time Back](docs/interface.png)
 
-Можно открыть YouTube только после работы, выделить полчаса в день на сериалы и оставить мессенджеры без ограничений. Если продолжить сериал на другом сайте, время спишется из того же лимита.
+Можно открыть YouTube только после работы, выделить полчаса в день на сериалы и оставить мессенджеры без ограничений. На всех распознанных страницах сериалов время спишется из одного лимита.
 
 ## Первое правило
 
@@ -34,33 +44,32 @@
 
 **«+» → «Сайт» → «Сериалы»** распознаёт страницы просмотра на разных доменах. Расширение проверяет в браузере заголовок, адрес, SEO-описание, разметку и плеер. Возможны пропуски и ложные срабатывания. Для ограничения целых сайтов выбери **«Онлайн-кинотеатры»**.
 
-## Установка из исходников
+<details>
+<summary>Сборка из исходников</summary>
 
 Выполняй команды из корня репозитория.
 
-### macOS 14 и новее · Apple Silicon
+### macOS 14 и новее
 
-Для сборки нужны инструменты командной строки Xcode, Python 3.9+ и rsync. Команды загружают архив CPython, указанный в [файле версий](native/python-runtime.json). Сборщик сверяет SHA-256 и включает Python в приложение.
+Нужны инструменты командной строки Xcode, Python 3.11+ и rsync. Скрипт определит архитектуру, загрузит соответствующий архив CPython, проверит SHA-256 и соберёт DMG в `dist`.
 
 ```sh
-mkdir -p build
-archive="$PWD/build/python-arm64.tar.gz"
-url="$(python3 -c 'import json; print(json.load(open("native/python-runtime.json"))["arm64"]["url"])')"
-curl --fail --location --output "$archive" "$url" &&
-  TIMEBACK_PYTHON_ARCHIVE="$archive" ARCH=arm64 /bin/bash native/build.sh "$PWD/build"
+bash packaging/macos/package.sh
 ```
 
-Перенеси `build/Time Back.app` в «Программы» до первого запуска. Разреши работу в фоне и при необходимости одобри сетевую службу. Сборка использует локальную подпись без нотариального заверения Apple. Сборка для Intel не проверена.
+[Сборка приложения и проверка встроенного Python](native/STANDALONE-RUNTIME.md)
 
 ### Windows 10 и 11
 
-Понадобятся Python 3.10+ с командой `py`, Microsoft Edge WebView2 Runtime и интернет для установки зависимостей. Запусти в PowerShell.
+Для создания EXE в `dist` нужны PowerShell 7, CPython 3.12 x64 и Inno Setup 6.3+ с русским языковым пакетом.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\windows\Install.ps1
+pwsh -NoProfile -File .\packaging\windows\build.ps1
 ```
 
-Установщик загружает Pillow и pywebview, создаёт ярлык в меню «Пуск» и добавляет агент в автозагрузку. Установка и работа на реальной системе Windows пока не проверены.
+Также можно [установить приложение из исходников](windows/Install.ps1) при наличии Python 3.10+ с командой `py` и Microsoft Edge WebView2 Runtime.
+
+</details>
 
 ## Данные и сеть
 
