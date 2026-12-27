@@ -1,0 +1,146 @@
+name: Time Back installers
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - native/Info.plist
+      - packaging/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: timeback-release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      number: ${{ steps.app.outputs.number }}
+      build: ${{ steps.app.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 -c 'import plistlib; print(plistlib.load(open("native/Info.plist","rb"))["CFBundleShortVersionString"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "number=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Already published v$version. Update the version to create another release."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  mac:
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            chip: Apple-Silicon
+          - runner: macos-15-intel
+            chip: Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Build and verify disk image
+        shell: bash
+        run: |
+          set -o pipefail
+          bash packaging/macos/package.sh 2>&1 | tee "$RUNNER_TEMP/package.log" || {
+            tail -8 "$RUNNER_TEMP/package.log" | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-${{ matrix.chip }}
+          path: dist/TimeBack-Mac-${{ matrix.chip }}.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  windows:
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Create installer
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.number }}
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and !(Get-Command iscc.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          try {
+            ./packaging/windows/build.ps1 -Version $env:VERSION -OutputDirectory dist 2>&1 | Tee-Object "$env:RUNNER_TEMP/package.log"
+          } catch {
+            if (Test-Path "$env:RUNNER_TEMP/package.log") {
+              Get-Content "$env:RUNNER_TEMP/package.log" -Tail 8 | ForEach-Object { Write-Output "::error::$_" }
+            }
+            Write-Output "::error::$($_.Exception.Message)"
+            throw
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/TimeBack-Windows.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  release:
+    needs: [version, mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+          path: dist
+      - name: Publish all three verified packages together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.number }}
+        run: |
+          cd dist
+          files=(TimeBack-Mac-Apple-Silicon.dmg TimeBack-Mac-Intel.dmg TimeBack-Windows.exe)
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat > notes.md <<'END'
+          **macOS 14+** — выберите Apple Silicon для чипов M или Intel для старых Mac. Откройте DMG и перетащите Time Back в «Программы».
+
+          **Windows 10 и 11 x64** — запустите TimeBack-Windows.exe. Python уже в комплекте.
+
+          Сборки без подписи издателя. macOS и Windows могут показать предупреждение. Файл SHA256SUMS.txt содержит контрольные суммы установщиков.
+          END
+          gh release create "v$VERSION" "${files[@]}" SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Time Back $VERSION" --notes-file notes.md

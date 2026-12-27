@@ -23,9 +23,21 @@ def install():
         folder = Path(os.environ['LOCALAPPDATA']) / 'TimeBack'
         folder.mkdir(parents=True, exist_ok=True)
         launcher = folder / 'browser-host.cmd'
-        python = sys.executable.replace('%', '%%')
-        host = str(root / 'browser/host.py').replace('%', '%%')
-        launcher.write_text('@echo off\r\n"' + python + '" -B -u "' + host + '" %*\r\n')
+        # The GUI runs under pythonw.exe, which has no native-messaging streams.
+        executable = Path(sys.executable)
+        if executable.name.lower() == 'pythonw.exe':
+            executable = executable.with_name('python.exe')
+
+        def cmd_path(path):
+            # Keep packaged paths relative to this launcher even for Unicode usernames.
+            local = folder.resolve()
+            if path.resolve().is_relative_to(local):
+                return '%~dp0' + str(path.resolve().relative_to(local)).replace('%', '%%')
+            return str(path).replace('%', '%%')
+
+        python = cmd_path(executable)
+        host = cmd_path(root / 'browser/host.py')
+        launcher.write_bytes(f'@echo off\r\n"{python}" -I -B -u "{host}" %*\r\n'.encode('utf-8'))
         destinations = [folder]
     manifest = dict(name='local.timeback.browser', description='Time Back local usage bridge',
                     path=str(launcher), type='stdio', allowed_origins=[origin])
