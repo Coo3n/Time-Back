@@ -1,0 +1,207 @@
+:root {
+  --ink: #12203a;
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0;
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background:
+    url("alps.svg") center bottom / 100% min(39vh, 29vw, 380px) no-repeat,
+    radial-gradient(ellipse at 48% 78%, #fff8cc, transparent 39%),
+    linear-gradient(#a6c8ed, #e1dcf0 31%, #ffcfb4 60%, #ffb078 85%);
+}
+body::before, h1::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+}
+body::before {
+  width: min(8vw, 120px);
+  aspect-ratio: 1;
+  background: #fffce9;
+  border-radius: 50%;
+  box-shadow: 0 0 45px 25px #fff3a97a, 0 0 130px 70px #ffdb8866;
+  bottom: min(21vh, 15vw, 213px);
+  left: 47%;
+}
+h1::after {
+  width: 1.16em;
+  height: .6em;
+  top: 1.2em;
+  left: 75%;
+  background: url("birds.svg") center/contain no-repeat;
+}
+.symbols { position: absolute; width: 0; height: 0 }
+header, main { width: min(1070px, 87%); margin-inline: auto; align-items: center }
+header, .brand, .source, .choices, .choices a, .links { display: flex; align-items: center }
+header { padding-top: clamp(20px, 4vh, 52px); justify-content: space-between }
+.brand { gap: 10px; font-size: 23px; font-weight: 680; letter-spacing: -.03em }
+a { color: inherit; text-decoration: none }
+.source { gap: 8px; padding-block: 10px; font-size: 15px; font-weight: 550 }
+svg { width: 20px; height: 20px }
+main {
+  display: grid;
+  grid-template-columns: 1fr min(36%, 390px, max(338px, 44vh));
+  gap: 5%;
+  flex: 1;
+  padding-block: clamp(32px, 5vh, 80px) max(116px, 17vh);
+}
+section { align-self: center }
+h1 {
+  position: relative;
+  width: fit-content;
+  margin: 0;
+  font-size: clamp(56px, 6.95vw, 88px);
+  font-weight: 700;
+  letter-spacing: -.022em;
+  line-height: 1.01;
+}
+.lead {
+  max-width: 448px;
+  margin: 24px 0 32px;
+  font-size: clamp(17px, 1.55vw, 20px);
+  line-height: 1.48;
+  letter-spacing: -.016em;
+  text-wrap: pretty;
+}
+#downloads { max-width: 462px }
+#prompt { margin: 0 0 12px; font-size: 16px; font-weight: 630 }
+.choices { gap: 8px; flex-wrap: wrap }
+.choices a {
+  justify-content: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 14px 26px;
+  border-radius: 18px;
+  background: var(--ink);
+  color: white;
+  font-size: 17px;
+  letter-spacing: -.013em;
+  font-weight: 550;
+  box-shadow: 0 4px 8px #2c172313, 0 10px 24px #2c17231a;
+  transition: background .16s, box-shadow .16s, transform .16s;
+}
+[data-view="mac"] .os { display: none }
+[data-view="all"] .choices a {
+  min-height: 48px;
+  padding: 10px 14px;
+  font-size: 14px;
+  gap: 6px;
+}
+[data-view="all"] svg { width: 16px; height: 16px }
+#chip, .instructions {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: -.008em;
+}
+.links {
+  flex-wrap: wrap;
+  margin-top: 6px;
+  gap: 0 22px;
+  position: relative;
+}
+button, summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  margin: 0;
+  padding: 12px 0;
+  cursor: pointer;
+}
+summary { list-style: none; width: fit-content }
+#switch { position: absolute; top: 0; left: 0 }
+#switch:not([hidden]) + details summary { margin-left: 138px }
+summary::-webkit-details-marker { display: none }
+summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.6px solid;
+  border-bottom: 1.6px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+details[open] summary::after { transform: translateY(2px) rotate(225deg) }
+.instructions {
+  margin: 0;
+  border-radius: 16px;
+  background: #fff5ebf5;
+  box-shadow: 0 8px 26px #1622410a;
+  padding: 16px 18px;
+}
+.instructions p { margin: 0 }
+.instructions p + p { margin-top: 10px }
+[data-view="win"] .instructions .mac,
+#downloads:not([data-view="all"]):not([data-view="win"]) .instructions .win { display: none }
+[data-view="win"] .instructions .win { margin: 0 }
+#preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6.2% / 4.3%;
+  box-shadow: 0 3px 8px #1c10292b, 0 20px 60px -8px #31154759;
+}
+#preview[src="windows.png"] { border-radius: 10px }
+:focus-visible { outline: 3px solid #264eb9; outline-offset: 4px }
+@media (hover: hover) {
+  .choices a:hover { background: #23375b; transform: translateY(-2px); box-shadow: 0 9px 24px #20274540 }
+  button:hover, summary:hover, .source:hover { text-decoration: underline; text-underline-offset: 4px }
+}
+.choices a:active { transform: scale(.98) }
+@media (max-width: 1040px) {
+  header, main { width: 90% }
+  main { gap: 4%; grid-template-columns: 1fr 38% }
+  body::before { left: 47%; bottom: min(21vh, 14vw) }
+  [data-view="all"] .choices { max-width: 338px }
+  [data-view="all"] .choices a:last-child { flex-basis: 100% }
+  [data-view="all"] .choices a { flex-grow: 1 }
+}
+@media (max-width: 780px) {
+  body { background-size: auto 34%, auto, auto }
+  header { width: 89%; padding-top: 20px }
+  .brand { font-size: 20px; gap: 7px }
+  .brand img { width: 38px; height: 38px }
+  .source { font-size: 14px }
+  main {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    gap: 40px;
+    padding: 48px 0 64px;
+  }
+  h1 { margin-inline: auto; font-size: clamp(44px, 13vw, 72px) }
+  h1::after { left: 86%; width: 1.05em }
+  .lead { font-size: 17px; margin: 18px auto 24px; text-wrap: balance }
+  .choices, .links { justify-content: center }
+  #downloads, .choices { margin-inline: auto }
+  [data-view="all"] .choices { max-width: 346px }
+  .choices a { padding-inline: 18px; font-size: 16px; min-height: 50px }
+  .instructions { text-align: left }
+  summary { margin-inline: auto }
+  #preview { width: min(93%, 350px) }
+  body::before { left: -20px; width: 98px; bottom: 21% }
+}
+@media (max-width: 370px) {
+  [data-view="all"] .choices a { flex-basis: 100% }
+  .choices a { font-size: 15px; padding-inline: 14px }
+  .lead { font-size: 16px }
+}
+@media (prefers-reduced-motion: reduce) {
+  .choices a { transition: none }
+}

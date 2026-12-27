@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 104 390 104" preserveAspectRatio="none">
+ <defs>
+  <path id="pine" d="M0 0L-1.6 6 -1 5 -2.6 10 -1.6 9 -3.2 14 -2.1 13 -4 18 -2.3 17 -4.7 22 -2.8 21 -5 25 -0.5 24 -.5 29H.5V24L5 25 3 21 4.7 22 2.2 17 4 18 2 13 3.2 14 1.6 9 2.7 10 1.1 5 1.6 6Z"/>
+  <g id="copse">
+   <use href="#pine" transform="translate(0 1) scale(.74)"/>
+   <use href="#pine" transform="translate(5 6) scale(.48)"/>
+   <use href="#pine" transform="translate(9 -6) scale(1.05)"/>
+   <use href="#pine" transform="translate(14 4) scale(.63)"/>
+   <use href="#pine" transform="translate(19 -2) scale(.89)"/>
+   <use href="#pine" transform="translate(24 9) scale(.41)"/>
+  </g>
+  <path id="peaks" d="M22 179L115 151 129 154 145 151 172 158 187 155 201 161 215 160 229 166 248 156 255 157 270 146 282 135 288 137 294 130 315 144 360 133 390 121V208H0Z"/>
+  <path id="rock" d="M0 155L40 157 85 169 116 156 137 158 171 170 183 166 210 175 253 167 291 153 301 154 313 141 320 144 343 116 348 119 356 108 383 130 390 123V208H0Z"/>
+  <g id="snow">
+   <path d="M251 157L282 135 271 149 274 144 264 149zM288 137L294 130 300 135 295 133 292 140 293 135z"/>
+   <path opacity=".75" d="M320 144L343 116 348 119 356 108 348 127 344 131 347 121 341 125 332 140 333 133Z"/>
+   <path d="M326 139L343 116 339 126 340 122Z M348 119L356 108 354 114Z M356 108l8 13 -6-5 -2 6 -1-8Z"/>
+  </g>
+  <path id="hills" d="M0 141L32 155 63 160 96 165 118 177 144 173 159 175 168 174 189 181 211 178 221 177 244 179 273 164 280 164 303 158 314 156 338 144 348 143 390 119V208H0Z"/>
+  <g id="forest">
+   <path d="M0 155L34 168 65 171 121 187 150 178 185 183 211 178 278 167 311 169 348 153 390 143V208H0Z"/>
+   <use href="#copse" transform="translate(299 163) scale(.4)"/><use href="#copse" transform="translate(309 162) scale(.34)"/>
+   <use href="#copse" transform="translate(318 157) scale(.45)"/><use href="#copse" transform="translate(330 152) scale(.54)"/>
+   <use href="#copse" transform="translate(344 147) scale(.59)"/><use href="#copse" transform="translate(359 141) scale(.73)"/>
+   <use href="#copse" transform="translate(375 132) scale(.83)"/>
+  </g>
+  <g id="valley" fill="#141924">
+   <path d="M0 173Q38 176 69 183T149 190T240 184Q293 179 312 173T390 165V208H0Z"/>
+   <use href="#copse" transform="translate(300 169) scale(.55)"/><use href="#copse" transform="translate(313 167) scale(.43)"/>
+   <use href="#copse" transform="translate(324 163) scale(.66)"/><use href="#copse" transform="translate(339 159) scale(.84)"/>
+   <use href="#copse" transform="translate(359 150) scale(1.14)"/><use href="#pine" transform="translate(388 108) scale(2.35)"/>
+   <use href="#copse" transform="translate(-10 152) scale(1.28)"/><use href="#copse" transform="translate(20 167) scale(.69)"/>
+   <use href="#copse" transform="translate(36 172) scale(.54)"/><use href="#copse" transform="translate(50 176) scale(.36)"/>
+  </g>
+ </defs>
+ <use href="#peaks" fill="#dc9590"/><use href="#rock" fill="#a07284"/><use href="#snow" fill="#ffe1a8"/>
+ <use href="#hills" fill="#695579"/>
+ <use href="#forest" fill="#393553"/><use href="#valley"/>
+</svg>
