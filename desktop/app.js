@@ -262,6 +262,7 @@ function statusFor(key){
  const s=effective(key),site=key.startsWith('domain:');
  if(!state.rules.enabled)return 'Выключено';
  if((state.rules.pauseUntil||0)>Date.now()/1000)return 'Экстренная пауза';
+ if(state.backgroundStarting)return 'Запуск…';
  if(!state.backgroundReady||s.limitMinutes&&!counterReady())return 'Нет связи';
  if(key===seriesKey){const issue=seriesIssue();if(issue)return issue}
  if(!s.limitMinutes&&site&&siteEnforcementIssue())return siteEnforcementIssue();
@@ -286,7 +287,7 @@ async function readState(){
  try{state=await nativeCall('state')}
  catch(error){
   if(!state){setText(document.getElementById('todayList'),error.message);return}
-  state={...state,backgroundReady:false,backgroundMessage:error.message,usage:{}};
+  state={...state,backgroundReady:false,backgroundStarting:false,backgroundMessage:error.message,usage:{}};
  }
  if(document.body?.dataset && document.body.dataset.platform!==state.platform)document.body.dataset.platform=state.platform;
  if(!usageIsLive(state.usage))state.usage={active:[],browsers:[],reasons:{}};
@@ -322,8 +323,8 @@ async function lockAll(){
  if(!state||locking||toggling||state.locked||document.getElementById('lockAll').disabled)return;
  locking=true;lockError='';
  try{
-  const action=state.rules.enabled?'Закрепить':'Включить и закрепить';
-  if(!await confirmDialog('Закрепить правила?','Отключить или изменить их можно будет после перезагрузки.',action))return;
+  const title=state.rules.enabled?'Закрепить правила?':'Включить и закрепить правила?';
+  if(!await confirmDialog(title,'До перезагрузки их нельзя изменить или отключить.','Закрепить'))return;
   renderHome();
   const result=await nativeCall('lock');
   await refresh();
@@ -389,8 +390,8 @@ function renderHome(){
  const toggle=document.getElementById('togglePower');
  toggle.hidden=!!state.locked;
  // Even with a failed service or an empty list, turning off must stay available.
- toggle.disabled=!!state.locked||locking||toggling||(!r.enabled&&!keys.length);
- setText(document.getElementById('toggleTitle'),toggling?'Подожди…':r.enabled?'Выключить ограничения':'Включить ограничения');
+ toggle.disabled=!!state.locked||locking||toggling||(!r.enabled&&(!keys.length||!!state.backgroundStarting));
+ setText(document.getElementById('toggleTitle'),toggling?'Подожди…':state.backgroundStarting&&!r.enabled?'Запуск службы…':r.enabled?'Выключить ограничения':'Включить ограничения');
  toggle.setAttribute('aria-label',r.enabled?'Выключить ограничения':'Включить без закрепления');
  power.disabled=!!state.locked||locking||toggling||!keys.length||failed;
  power.hidden=!!state.locked;
@@ -410,7 +411,7 @@ function renderHome(){
  const issue=r.enabled&&!paused?siteEnforcementIssue():'';
  const missing=r.enabled&&keys.some(k=>k.startsWith('domain:')&&effective(k).limitMinutes)?accessWarning():'';
  const serviceError=state.backgroundMessage&&state.backgroundMessage!=='Работает в фоне'?state.backgroundMessage:'';
- const message=failed?serviceError||(workerDown?'Нет связи с блокировкой сайтов':'Нет связи со счётчиком'):issue||serviceError||missing;
+ const message=state.backgroundStarting?(r.enabled?'Запуск службы…':''):failed?serviceError||(workerDown?'Нет связи с блокировкой сайтов':'Нет связи со счётчиком'):issue||serviceError||missing;
  hint.classList.toggle('active',!!(r.enabled&&keys.length&&!paused&&!failed&&!message&&!lockError));
  notice.hidden=!message;setText(notice,message||'');
  notice.onclick=failed?showSettings:issue?showBrowserSettings:serviceError?showSettings:missing?()=>showCounters(null):()=>edit('common','home');
@@ -452,7 +453,8 @@ function renderHome(){
 function firstGuardSetup(){
  return state.platform==='mac'&&!state.rules.enabled&&state.rules.domains.length&&state.rules.vpnGuard==null;
 }
-const guardExplanation='Time Back проверяет адреса вкладок и заменяет запрещённые страницы. Если проверить вкладки нельзя, на время блокировки он скрывает браузер. Разреши управление браузерами в macOS.';
+const guardExplanation='Без доступа к вкладкам Time Back скроет браузер на время запрета.';
+const guardPermission='Разреши управление браузерами в macOS. Time Back проверит адреса вкладок и заменит запрещённые страницы заглушкой.';
 async function togglePower(){
  if(!state||state.locked||toggling||locking)return;
  const enabled=!state.rules.enabled;
@@ -460,7 +462,7 @@ async function togglePower(){
  toggling=true;lockError='';renderHome();
  try{
   if(firstGuardSetup()){
-   const protect=await confirmDialog('Включить защиту от VPN?',guardExplanation,'Включить','Без защиты');
+   const protect=await confirmDialog('Включить защиту от VPN?',guardExplanation,'Включить','Без защиты',guardPermission);
    if(protect===null)return;
    await nativeCall('vpnGuard',{enabled:protect});
   }
@@ -832,7 +834,7 @@ function validEditor(){
 async function leaveEditor(){
  if(editorSaving)return false;
  const dirty=editorDirty()||(addition&&Object.keys(addition.windows).length);
- if(!editorReadOnly()&&dirty&&!await confirmDialog('Не сохранять изменения?',addition?'Новые правила не будут добавлены.':'Изменённые часы и лимит не будут применены.','Не сохранять'))return false;
+ if(!editorReadOnly()&&dirty&&!await confirmDialog('Выйти без сохранения?',addition?'Новые правила не добавятся.':'Останутся прежние настройки.','Выйти','Остаться'))return false;
  returnFromEditor();return true;
 }
 async function savePreview(){
@@ -878,7 +880,9 @@ async function resetCommon(){
 }
 async function emergencyPause(){
  if(!state.locked||!state.emergencyAvailable)return;
- if(await confirmDialog('Пауза на 15 минут','Один раз в день. Затем ограничения вернутся.','Открыть доступ')){
+ const note=keyList().some(key=>effective(key).limitMinutes>0)?
+  'Раз в день. Таймер продолжит идти.':'Раз в день. Затем ограничения вернутся.';
+ if(await confirmDialog('Пауза на 15 минут?',note,'Взять паузу')){
   try{await nativeCall('emergency');await refresh()}catch(e){toast(e.message,'error')}
  }
 }
@@ -914,10 +918,23 @@ function overlay(title){
  let heading=document.createElement('h3');heading.textContent=title;panel.append(heading);document.querySelector('.device').append(panel);panel.focus();return panel;
 }
 function button(text,css,handler){let b=document.createElement('button');b.type='button';b.textContent=text;b.className=css;b.onclick=handler;return b}
-function confirmDialog(title,text,action,alternative=null){return new Promise(resolve=>{
- const p=overlay(title);p.classList.add('input-sheet');const shade=document.createElement('div');shade.className='dialog-shade';p.before(shade);const originalRemove=p.remove.bind(p);p.remove=()=>{shade.remove();originalRemove()};
- const finish=result=>{p.remove();resolve(result)};const copy=document.createElement('p');copy.textContent=text;const actions=document.createElement('div');actions.className='buttons';
- const cancel=button(alternative||(action==='Не сохранять'?'Продолжить редактирование':'Отмена'),'secondary',()=>finish(false));actions.append(cancel,button(action,'primary',()=>finish(true)));p.append(copy,actions);shade.onclick=()=>finish(null);p.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();finish(null)}});cancel.focus();
+function confirmDialog(title,text,action,alternative='Отмена',permission=''){return new Promise(resolve=>{
+ const p=overlay(title);p.classList.add('input-sheet','confirm-sheet');
+ const shade=document.createElement('div');shade.className='dialog-shade';p.before(shade);
+ const originalRemove=p.remove.bind(p);p.remove=()=>{shade.remove();originalRemove()};
+ const finish=result=>{p.remove();resolve(result)};
+ const copy=settingsPart(p,'confirm-copy',text);copy.id='confirmCopy';p.setAttribute('aria-describedby',copy.id);
+ if(permission){
+  const details=settingsPart(p,'more-info','','details');
+  settingsPart(details,'','Зачем нужен доступ','summary');
+  settingsPart(details,'',permission);
+ }
+ const actions=settingsPart(p,'buttons','','div');
+ const cancel=button(alternative,'secondary',()=>finish(false));
+ actions.append(cancel,button(action,'primary',()=>finish(true)));
+ shade.onclick=()=>finish(null);
+ p.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();finish(null)}});
+ cancel.focus();
 })}
 
 function inputDialog(title,hint,value='',type='text',submit=null,validate=null){return new Promise(resolve=>{
@@ -1201,6 +1218,17 @@ function preferences(title,kind,back){
 function settingsPart(parent,css,text='',tag='p'){
  const item=document.createElement(tag);item.className=css;item.textContent=text;parent.append(item);return item;
 }
+function settingsMessage(node,message,summary){
+ // Keep a user's open disclosure across the periodic state refresh.
+ message=String(message||'');
+ if(node.message===message)return;
+ node.message=message;
+ if(message.length<=88&&message.split('\n').length<=2){setText(node,message);return}
+ node.replaceChildren();
+ const info=settingsPart(node,'more-info','','details');
+ settingsPart(info,'',summary,'summary');
+ settingsPart(info,'',message,'div');
+}
 function settingsAction(panel,control,run){
  control.onclick=async()=>{
   if(control.disabled)return;
@@ -1231,9 +1259,9 @@ function showSettings(){
  if(mac){
   const info=settingsPart(service,'service-details','','details');
   settingsPart(info,'','Предупреждения','summary');
-  settingsPart(info,'settings-note','Перед закрытием приложения Time Back напомнит за 5 минут, за минуту и покажет отсчёт последних 10 секунд.');
+  settingsPart(info,'settings-note','Напомним за 5 минут и за минуту до закрытия. Последние 10 секунд покажем отсчёт.');
  }
- const issue=settingsPart(p,'settings-note service-error');
+ const issue=settingsPart(p,'settings-note service-error','','div');
  const restart=button('Перезапустить службу','secondary wide');
  restart.dataset.connection='apps';p.append(restart);
  settingsAction(p,restart,async()=>{
@@ -1245,17 +1273,17 @@ function showSettings(){
   const u=state.usage||{},access=mac?u.tabAccess||{}:{};
   const linked=mac?u.browsers?.length:u.browsers?.some(id=>id==='chrome'||id==='edge');
   const denied=mac&&Object.entries(access).some(([id,status])=>['denied','unavailable'].includes(status)&&!u.browsers?.includes(id));
-  const status=!counterReady()?'Нет связи':denied?'Нет доступа':linked||Object.values(access).some(v=>['ok','allowed'].includes(v))?'Есть связь':mac?'':'Нет связи';
+  const status=state.backgroundStarting?'Запуск…':!counterReady()?'Нет связи':denied?'Нет доступа':linked||Object.values(access).some(v=>['ok','allowed'].includes(v))?'Есть связь':mac?'':'Нет связи';
   setText(counters.querySelector('.connection-state'),status);
   if(guard)setText(guard.querySelector('.connection-state'),state.rules.vpnGuard?'Вкл.':'Выкл.');
   const error=state.backgroundMessage!=='Работает в фоне'?state.backgroundMessage:'';
   const proxyDown=state.proxyReady===false&&!!(state.systemSites?.connected||state.rules.domains.length);
-  const problem=error||(!state.backgroundReady?'Фоновая служба недоступна':proxyDown?'Нет связи с фильтром сайтов':'');
-  setText(health,!state.backgroundReady?'Нет связи со службой':problem?'Проверь службу':'Служба работает');
+  const problem=state.backgroundStarting?'':error||(!state.backgroundReady?'Фоновая служба недоступна':proxyDown?'Нет связи с фильтром сайтов':'');
+  setText(health,state.backgroundStarting?'Запуск службы…':!state.backgroundReady?'Нет связи со службой':problem?'Проверь службу':'Служба работает');
   health.classList.toggle('has-error',!!problem);
   issue.hidden=!problem||problem==='Фоновая служба недоступна';
-  setText(issue,problem);
-  restart.hidden=state.backgroundReady&&!(mac&&proxyDown);
+  settingsMessage(issue,problem,'Ошибка службы');
+  restart.hidden=!!state.backgroundStarting||(state.backgroundReady&&!(mac&&proxyDown));
  };
  p.sync();
 }
@@ -1276,15 +1304,16 @@ function guardSettings(){
   if(state.locked)return;
   await nativeCall('vpnGuard',{enabled:!state.rules.vpnGuard});await refresh();
  });
- const locked=settingsPart(p,'settings-note locked-note','Изменения доступны после перезагрузки.');
- settingsPart(p,'settings-note','Time Back заменяет запрещённые страницы заглушкой. Если проверить вкладки нельзя, он скрывает браузер на время блокировки.');
- const detail=settingsPart(p,'settings-note guard-detail');detail.dataset.connection='guard-detail';
+ const locked=settingsPart(p,'settings-note locked-note','Изменить можно после перезагрузки.');
+ settingsPart(p,'settings-note',guardExplanation);
+ const detail=settingsPart(p,'settings-note guard-detail','','div');detail.dataset.connection='guard-detail';
  const privacy=button('Разрешения macOS','secondary wide');p.append(privacy);
  settingsAction(p,privacy,()=>nativeCall('automationSettings'));
  p.sync=()=>{
   setSwitch(toggle,!!state.rules.vpnGuard);toggle.disabled=!!state.locked||!!toggle.dataset.busy;
   locked.hidden=!state.locked;
-  setText(detail,guardDetail());detail.hidden=!detail.textContent;
+  const message=guardDetail();
+  settingsMessage(detail,message,'Статус браузеров');detail.hidden=!message;
  };
  p.sync();
 }
@@ -1329,7 +1358,7 @@ function updateCounters(group,series=false){
 }
 function showCounters(back,series=false){
  const mac=state.platform==='mac',p=preferences(series?'Проверка сериалов':'Счётчики браузеров','counter-page',back||(()=>{}));
- const intro=settingsPart(p,'connection-intro',mac?'Для учёта звука в фоне нужно расширение.':'Для учёта времени сайтов подключи расширение.');
+ const intro=settingsPart(p,'connection-intro',mac?'Для звука в фоне нужно расширение.':'Для таймера сайтов нужно расширение.');
  const group=settingsPart(p,'connection-group','','div');
  const safariNeedsAccess=()=>!series&&(!state.usage?.tabAccess?.safari||state.usage.tabAccess.safari==='unavailable');
  let privacy;
@@ -1350,9 +1379,9 @@ function showCounters(back,series=false){
   const connected=series?state.usage?.seriesBrowsers:state.usage?.browsers;
   const missing=supported.filter(id=>!connected?.includes(id));
   if(series){
-   setText(intro,mac?'Time Back проверяет адрес и заголовок вкладки. Расширение также проверяет описание страницы и плеер.':'Расширение проверяет адрес, заголовок, описание страницы и плеер. Подключи его в каждом браузере.');
+   setText(intro,mac?'Проверяем адрес и заголовок. Расширение проверяет ещё описание и плеер.':'Подключи расширение в каждом браузере. Оно проверит адрес, заголовок, описание и плеер.');
   }else intro.hidden=missing.length<supported.length||!counterReady();
-  const label=missing.length===supported.length?(mac?'Расширение для Chrome, Яндекса и Edge':'Подключить расширение'):
+  const label=missing.length===supported.length?'Подключить расширение':
    !missing.length?'Настроить расширение':missing.length===1?'Подключить '+browserName(missing[0]):'Подключить другой браузер';
   setText(setup,label);
  };
@@ -1372,14 +1401,14 @@ function siteConnectionText(filter=false){
 }
 function siteConnectionNote(){
  const sites=state.systemSites||{},network=siteNetwork();
- if(network?.requiresApproval)return 'Разреши фоновую работу Time Back в настройках macOS.';
+ if(network?.requiresApproval)return 'Разреши фоновую работу Time Back в macOS.';
  if(network?.error||sites.message)return network?.error||sites.message;
- if(state.platform==='mac'&&sites.tunnelOverride)return state.rules.vpnGuard?'VPN обходит фильтр. Активна проверка вкладок.':'VPN обходит фильтр. Включи проверку вкладок в разделе «Защита от VPN».';
- if(sites.conflict)return 'Сетью управляет другой прокси. Time Back сохранит его настройки.';
- if(!state.backgroundReady||!state.proxyReady)return 'Проверь фоновую службу в настройках Time Back.';
- if(network?.requested&&network.running===false)return 'Сетевая служба ещё не запущена. Проверь разрешения macOS.';
- if(sites.connected)return 'Фильтр применяет расписание и лимиты при включённых ограничениях.';
- return state.platform==='mac'?'Фильтр подключится при включении ограничений для сайтов.':'Подключи фильтр, чтобы блокировать сайты через системный прокси Windows.';
+ if(state.platform==='mac'&&sites.tunnelOverride)return state.rules.vpnGuard?'VPN обходит фильтр. Проверяем вкладки.':'Включи «Защиту от VPN» в настройках.';
+ if(sites.conflict)return 'Уже есть другой прокси. Его настройки сохранятся.';
+ if(!state.backgroundReady||!state.proxyReady)return 'Проверь службу в настройках Time Back.';
+ if(network?.requested&&network.running===false)return 'Служба не запущена. Проверь разрешения macOS.';
+ if(sites.connected)return 'Фильтр работает, пока включены ограничения.';
+ return state.platform==='mac'?'Включится вместе с ограничениями сайтов.':'Фильтр использует системный прокси Windows.';
 }
 function siteConnectionReady(){
  const s=state.systemSites,n=siteNetwork();
@@ -1392,7 +1421,7 @@ function showBrowserSettings(back){
  const group=settingsPart(p,'connection-group','','div');
  const row=settingsRow(group,'browser','Сетевой фильтр',null);
  row.dataset.connection='system';
- const note=settingsPart(p,'settings-note');note.dataset.connection='note';
+ const note=settingsPart(p,'settings-note','','div');note.dataset.connection='note';
  const connect=button('Подключить','primary wide');connect.dataset.connection='connect';p.append(connect);
  const targets=button('Настроить сайты','secondary wide',()=>{
   p.remove();document.getElementById('searchInput').value='';
@@ -1402,7 +1431,7 @@ function showBrowserSettings(back){
  advanced.append(button('Счётчики браузеров','header-link',()=>showCounters(()=>showBrowserSettings(origin))));
  const restore=button('Отключить блокировку сайтов','text-action network-restore');
  advanced.append(restore);
- const locked=settingsPart(advanced,'settings-note locked-note','Отключить фильтр можно после перезагрузки.');
+ const locked=settingsPart(advanced,'settings-note locked-note','Отключить можно после перезагрузки.');
  settingsAction(p,connect,async()=>{
   restore.disabled=true;
   const needsApproval=siteNetwork()?.requiresApproval;
@@ -1418,7 +1447,7 @@ function showBrowserSettings(back){
  p.sync=()=>{
   const ready=siteConnectionReady(),busy=!!(connect.dataset.busy||restore.dataset.busy);
   setText(row.querySelector('.connection-state'),siteConnectionText(true));
-  setText(note,siteConnectionNote());
+  settingsMessage(note,siteConnectionNote(),'Причина ошибки');
   if(ready&&note.parentNode!==advanced)advanced.querySelector('summary').after(note);
   if(!ready&&note.parentNode!==p)p.insertBefore(note,connect);
   connect.hidden=ready;
@@ -1433,9 +1462,9 @@ function showBrowserSettings(back){
 }
 function showBrowserInstall(back,series=false){
  const mac=state.platform==='mac',p=preferences('Подключение','install-page',()=>showCounters(back,series));
- settingsPart(p,'connection-intro',mac?'Папка расширения открыта в Finder.':'Папка расширения открыта в Проводнике.');
+ settingsPart(p,'connection-intro',mac?'Папка extension открыта в Finder.':'Папка extension открыта в Проводнике.');
  const steps=settingsPart(p,'install-steps','','ol');
- for(const step of [mac?'Открой расширения Chrome, Яндекс Браузера или Edge.':'Открой расширения Chrome или Edge.','Включи режим разработчика.','Нажми «Загрузить распакованное» и выбери открытую папку extension.'])settingsPart(steps,'',step,'li');
+ for(const step of [mac?'Открой расширения Chrome, Яндекса или Edge.':'Открой расширения Chrome или Edge.','Включи режим разработчика.','Нажми «Загрузить распакованное» и выбери папку extension.'])settingsPart(steps,'',step,'li');
  const check=button('Проверить подключение','primary wide');p.append(check);
  settingsAction(p,check,async()=>{
   await refresh();
@@ -1448,11 +1477,11 @@ function showBrowserInstall(back,series=false){
 async function removeOneTarget(key){
  if(state.locked)return toast('Правила закреплены до перезагрузки');
  const label=names(key),nextKey=[...rowNodes.keys()].find(k=>k!==key);
- const p=overlay('Убрать из списка?');p.classList.add('input-sheet','remove-sheet');
+ const p=overlay('Убрать из списка?');p.classList.add('input-sheet','confirm-sheet','remove-sheet');
  const shade=document.createElement('div');shade.className='dialog-shade';p.before(shade);
  const originalRemove=p.remove.bind(p);p.remove=()=>{shade.remove();originalRemove()};
  const target=document.createElement('strong');target.className='remove-target';target.textContent=label;
- const copy=document.createElement('p');copy.textContent=key===seriesKey?'Проверка сериалов отключится. Правила отдельных сайтов сохранятся.':'Ограничения для '+(key.startsWith('app:')?'этого приложения':'этого сайта')+' будут сняты.';
+ const copy=document.createElement('p');copy.textContent=key===seriesKey?'Проверка сериалов отключится. Правила сайтов останутся.':'Правило для '+(key.startsWith('app:')?'приложения':'сайта')+' удалится.';
  const error=document.createElement('p');error.className='field-error';error.setAttribute('role','alert');error.hidden=true;
  const actions=document.createElement('div');actions.className='buttons';let busy=false;
  const cancel=button('Оставить','secondary',()=>{if(!busy)p.remove()});

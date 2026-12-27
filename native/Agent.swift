@@ -22,6 +22,9 @@ let statusFile = folder.appendingPathComponent("agent-status.json")
 let resources = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
     .appendingPathComponent("Resources", isDirectory: true)
 let source = resources.appendingPathComponent("shared/worker.py")
+// Read once: a running agent can outlive an in-place update of its host.
+let hostBuild = Bundle(url: resources.deletingLastPathComponent().deletingLastPathComponent())?
+    .object(forInfoDictionaryKey: "CFBundleVersion") as? String
 let safariAppGroup = (Bundle.main.object(forInfoDictionaryKey: "TimeBackAppGroup") as? String)?
     .trimmingCharacters(in: .whitespacesAndNewlines)
 let safariConfigured = safariAppGroup?.isEmpty == false
@@ -119,7 +122,7 @@ func tick() {
         }
     }
     let browserStatus = browserGuard.update(rules: currentRules, used: used, now: now, apps: running)
-    let status = AgentStatus(updated: now.timeIntervalSince1970, proxyRunning: proxy?.isRunning == true && usage?.proxyReady(at: Date()) == true, error: latestError, browserStatus: browserStatus, countdowns: countdowns)
+    let status = AgentStatus(updated: now.timeIntervalSince1970, proxyRunning: proxy?.isRunning == true && usage?.proxyReady(at: Date()) == true, error: latestError, browserStatus: browserStatus, countdowns: countdowns, build: hostBuild)
     try? JSONEncoder().encode(status).write(to: statusFile, options: .atomic)
 }
 

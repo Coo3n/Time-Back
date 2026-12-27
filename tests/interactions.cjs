@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 
 (async () => {
   const wk = !!process.env.WEBKIT;
-  const browser = wk ? await webkit.launch() : await chromium.launch({channel:'chrome'});
+  const browser = wk ? await webkit.launch() : await chromium.launch({channel:'chrome',ignoreDefaultArgs:['--hide-scrollbars']});
   try {
     const p = await browser.newPage({viewport:{width:390,height:566},reducedMotion:'no-preference'});
     p.setDefaultTimeout(3000);
@@ -39,13 +39,19 @@ const assert = require('node:assert/strict');
       for(const selector of selectors){
         const el=p.locator(selector).first();
         await p.mouse.move(195,10);
-        const style=e=>{const s=getComputedStyle(e);return [s.color,s.backgroundColor,s.borderColor,s.boxShadow,s.backgroundImage]};
+        const style=e=>{
+          const s=getComputedStyle(e),highlight=getComputedStyle(e.closest('.target-row')||e,'::after');
+          return [s.color,s.backgroundColor,s.borderColor,s.boxShadow,s.backgroundImage,+highlight.opacity];
+        };
         const normal=await el.evaluate(style);
         await el.hover();
         const hovered=await el.evaluate(style);
         const disabled=await el.isDisabled();
         if(disabled)assert.deepEqual(hovered,normal,'disabled hover '+selector);
         else assert.notDeepEqual(hovered,normal,'hover '+selector);
+        if(selector==='#budgetSwitch'&&!disabled){
+          assert.equal(await p.locator('#hoursPanel+.divider').evaluate(e=>getComputedStyle(e).backgroundColor),'rgba(0, 0, 0, 0)');
+        }
         if(selector==='.budget button.selected') {
           assert.equal(hovered[0],'rgb(21, 35, 65)');
           assert.equal(hovered[1],'rgb(248, 250, 255)');
@@ -59,8 +65,9 @@ const assert = require('node:assert/strict');
           const before=await el.evaluate(geometry);
           await p.mouse.down();
           const pressed=await el.evaluate(e=>{
-            const overlay=getComputedStyle(e,'::after');
-            const style=getComputedStyle(e);
+            const surface=e.closest('.target-row')||e;
+            const overlay=getComputedStyle(surface,'::after');
+            const style=getComputedStyle(surface);
             return {
               clipped:overlay.inset==='0px'&&overlay.borderRadius===style.borderRadius&&
                 overlay.position==='absolute'&&overlay.pointerEvents==='none'&&style.position!=='static',
@@ -71,6 +78,18 @@ const assert = require('node:assert/strict');
           assert.deepEqual(await el.evaluate(geometry),before,'no shift '+selector);
           if(disabled)assert.equal(pressed.wash,false,'disabled press '+selector);
           else assert.deepEqual(pressed,{clipped:true,wash:true,still:true},'press '+selector+': '+JSON.stringify(pressed));
+          if(!disabled&&await el.evaluate(e=>e.matches('.today-row,.target-row button,.connection-row,.preset-row:not(.preset-panel>.series-choice),.choice'))){
+            assert.ok(hovered.at(-1)>0&&(await el.evaluate(style)).at(-1)>hovered.at(-1),'press strengthens hover '+selector);
+            assert.ok(await el.evaluate(e=>{
+              const row=e.closest('.target-row')||e;
+              if(row!==e&&getComputedStyle(e,'::after').content!=='none')return false;
+              const line=entry=>entry.matches('.today-row')
+                ?getComputedStyle(entry.querySelector('.today-copy')).borderTopColor
+                :getComputedStyle(entry,'::before').backgroundColor;
+              return getComputedStyle(row,'::after').backgroundImage.startsWith('linear-gradient')&&
+                [row,row.nextElementSibling].every(entry=>!entry||!entry.previousElementSibling||line(entry)==='rgba(0, 0, 0, 0)');
+            }),selector+' uses one continuous highlight with clear edges');
+          }
           if(['.add-type-choice','.filters button.selected','.series-choice','.days button.unselected','.choice','#togglePower','#budgetSwitch','#calendarOpen','#addSlot','.slot-remove'].includes(selector)){
             await shot('press'+selector.replace(/[^a-zA-Z]+/g,'-'));
           }
@@ -195,12 +214,12 @@ const assert = require('node:assert/strict');
       await item.hover();
       await p.waitForTimeout(170);
       const before=await item.evaluate(feedback);
-      assert.equal(before.opacity,0);
+      assert.ok(before.opacity>0&&before.opacity<.1);
       await p.mouse.down();
       await p.waitForTimeout(80);
       const down=await item.evaluate(feedback);
       assert.deepEqual(down.geometry,before.geometry,'row and arrow must not jump');
-      assert.ok(down.still&&down.clipped&&down.opacity>0&&down.opacity<.2,JSON.stringify(down));
+      assert.ok(down.still&&down.clipped&&down.opacity>before.opacity&&down.opacity<.2,JSON.stringify(down));
       if(reduce)assert.equal(down.duration,'0s');
       await shot('settings-pressed-'+platform);
       await p.mouse.move(186,11);
@@ -218,7 +237,48 @@ const assert = require('node:assert/strict');
       assert.equal(await p.locator('.preferences .tap-wave').count(),0);
       await p.keyboard.press('Escape');
     }
+    // Keep the thumb's whole hit area outside the row, not just its painted pixels.
+    const checkRail=async(selector,item,scrollable=true)=>{
+      const scroller=p.locator(selector);
+      const metrics=await scroller.evaluate((list,child)=>{
+        const row=list.querySelector(child).getBoundingClientRect();
+        return {rail:list.offsetWidth-list.clientWidth,
+          gap:list.getBoundingClientRect().left+list.clientWidth-row.right,
+          scrollable:list.scrollHeight>list.clientHeight,right:row.right};
+      },item);
+      assert.ok(metrics.rail>=10&&metrics.gap>=3,selector+' '+JSON.stringify(metrics));
+      assert.equal(metrics.scrollable,scrollable,selector);
+      return metrics.right;
+    };
+    await p.evaluate(async platform=>{
+      testState.platform=platform;
+      testState.rules.domains.push(...Array.from({length:30},(_,i)=>'long-domain-name-'+i+'.example.org'));
+      await refresh();show('home');
+    },wk?'mac':'windows');
+    await checkRail('#todayList','.today-row');
+    const list=p.locator('#todayList'),box=await list.boundingBox();
+    const x=box.x+box.width-5,y=box.y+13;
+    await p.mouse.move(x,y);await p.mouse.down();
+    await p.mouse.move(x,y+72,{steps:10});await p.mouse.up();
+    await p.waitForFunction(()=>document.getElementById('todayList').scrollTop>0);
+    await shot('scroll-home');
+    await p.locator('#home .nav-row').click();
+    const right=await checkRail('#list>.items','.target-row');
+    await shot('scroll-all');
+    await p.locator('#searchInput').fill('discord');
+    assert.equal(await checkRail('#list>.items','.target-row',false),right,'filtering keeps the menu in place');
+    await p.evaluate(()=>{show('home');edit('common','home');addSlot();addSlot()});
+    await checkRail('.settings-scroll','.slot');
+    await p.evaluate(async()=>{
+      testState.platform='windows';await refresh();show('home');
+      document.getElementById('home').dataset.sky='day';
+      addSite();
+    });
+    const titleBarColor=()=>p.locator('#windowBar').evaluate(e=>getComputedStyle(e).color);
+    assert.equal(await titleBarColor(),'rgb(248, 250, 255)','light Windows controls on the site picker');
+    await p.locator('.site-picker [data-kind=cinema]').click();
+    assert.equal(await titleBarColor(),'rgb(248, 250, 255)','light Windows controls on the preset panel');
     assert.deepEqual(errors,[]);
-    console.log('PASS:',wk?'WebKit':'Chrome',inspected.size,'states, stationary press, Mac/Windows preference feedback, disabled controls, keyboard, reduced motion and 8 toast layouts');
+    console.log('PASS:',wk?'WebKit':'Chrome',inspected.size,'states, row dividers, draggable scrollbars, Mac/Windows feedback, disabled controls, keyboard, reduced motion and 8 toast layouts');
   } finally {await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

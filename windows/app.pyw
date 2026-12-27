@@ -201,4 +201,4 @@ if __name__ == '__main__':
         webview.start(gui='edgechromium', debug=False, **options)
     except Exception as error:
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None, str(error) + '\nЗапусти Install.ps1 и проверь WebView2 Runtime.', 'Time Back', 0x10)
+        ctypes.windll.user32.MessageBoxW(None, 'Не удалось открыть Time Back. Проверь WebView2 Runtime или переустанови приложение.\n\n' + ' '.join(str(error).split())[:120], 'Time Back', 0x10)

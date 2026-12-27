@@ -202,6 +202,7 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
             if let data = try? Data(contentsOf: folder.appendingPathComponent("usage-state.json")), let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { usage = parsed }
             return ["rules": rules, "names": focus.names, "usage": usage, "locked": focus.locked,
                 "emergencyAvailable": focus.emergencyAvailable, "backgroundReady": focus.backgroundReady,
+                "backgroundStarting": focus.backgroundStarting,
                 "backgroundMessage": focus.backgroundMessage, "proxyReady": focus.proxyReady, "platform": "mac", "systemSites": systemSites]
         case "connectSites":
             guard focus.backgroundReady && focus.proxyReady else { throw fail("Сначала запусти фоновую службу в настройках") }

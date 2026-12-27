@@ -43,11 +43,12 @@ final class ClosingWarning {
     private var panel: NSPanel?
     private let title = NSTextField(labelWithString: "")
     private let subtitle = NSTextField(labelWithString: "")
+    private let additional = NSTextField(labelWithString: "")
     private var until = Date.distantPast
     private var visible = [String]()
 
     private func makePanel() -> NSPanel {
-        let box = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 352, height: 80),
+        let box = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 268, height: 58),
                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         box.level = .statusBar
         box.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
@@ -59,21 +60,40 @@ final class ClosingWarning {
         let content = NSView(frame: box.frame)
         content.wantsLayer = true
         content.layer?.backgroundColor = NSColor(srgbRed: 0.095, green: 0.119, blue: 0.2, alpha: 0.98).cgColor
-        content.layer?.cornerRadius = 17
-        let icon = NSImageView(frame: NSRect(x: 16, y: 19, width: 42, height: 42))
-        icon.image = NSImage(systemSymbolName: "clock.badge.exclamationmark", accessibilityDescription: nil)
-        icon.symbolConfiguration = .init(pointSize: 29, weight: .medium)
+        content.layer?.cornerRadius = 15
+        content.layer?.cornerCurve = .continuous
+        content.layer?.borderWidth = 1
+        content.layer?.borderColor = NSColor(white: 1, alpha: 0.12).cgColor
+        let icon = NSImageView(frame: NSRect(x: 13, y: 17, width: 24, height: 24))
+        icon.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
+        icon.symbolConfiguration = .init(pointSize: 20, weight: .medium)
         icon.contentTintColor = NSColor(red: 0.55, green: 0.72, blue: 1, alpha: 1)
-        title.frame = NSRect(x: 68, y: 39, width: 269, height: 22)
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.frame = NSRect(x: 47, y: 29, width: 208, height: 18)
+        title.font = .systemFont(ofSize: 14, weight: .semibold)
         title.textColor = .white
+        title.maximumNumberOfLines = 1
         title.lineBreakMode = .byTruncatingTail
-        subtitle.frame = NSRect(x: 68, y: 18, width: 269, height: 18)
+        additional.font = .systemFont(ofSize: 12, weight: .semibold)
+        additional.textColor = icon.contentTintColor
+        subtitle.frame = NSRect(x: 47, y: 10, width: 208, height: 17)
         subtitle.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-        subtitle.textColor = NSColor(white: 0.88, alpha: 1)
-        for child in [icon, title, subtitle] { content.addSubview(child) }
+        for child in [icon, title, additional, subtitle] { content.addSubview(child) }
         box.contentView = content
         return box
+    }
+
+    private func configure(name: String, others: Int, seconds: Int) {
+        let label = name.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        title.stringValue = label.isEmpty ? "Приложение" : label
+        // Even a long name must leave room for the count and the entire timer.
+        additional.isHidden = others == 0
+        additional.stringValue = "+\(others)"
+        additional.sizeToFit()
+        additional.setFrameOrigin(NSPoint(x: subtitle.frame.maxX - additional.frame.width, y: 30))
+        title.frame.size.width = subtitle.frame.width - (others == 0 ? 0 : additional.frame.width + 6)
+        subtitle.stringValue = String(format: "До закрытия %d:%02d", seconds / 60, seconds % 60)
+        subtitle.textColor = seconds <= 10 ? NSColor(red: 1, green: 0.76, blue: 0.48, alpha: 1)
+                                          : NSColor(white: 0.85, alpha: 1)
     }
 
     func update(_ remaining: [String: Int], names: [String: String], now: Date) {
@@ -90,8 +110,7 @@ final class ClosingWarning {
         }
         let box = panel ?? makePanel()
         panel = box
-        title.stringValue = visible.compactMap { names[$0] }.joined(separator: ", ")
-        subtitle.stringValue = String(format: "Time Back  ·  До закрытия %d:%02d", seconds / 60, seconds % 60)
+        configure(name: names[first] ?? "", others: visible.count - 1, seconds: seconds)
         if !box.isVisible || !alerts.isEmpty {
             box.setFrameTopLeftPoint(NSPoint(x: screen.visibleFrame.maxX - box.frame.width - 18,
                                              y: screen.visibleFrame.maxY - 18))

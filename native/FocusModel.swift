@@ -18,7 +18,14 @@ final class Focus: ObservableObject {
     var countdowns = [String: Int]()
     @Published var backgroundMessage = "Запуск службы…"
     private var registrationError: String?
-    private let service = SMAppService.agent(plistName: "local.timeback.agent.plist")
+    private var runningBuild: String?
+    private var lastHeartbeat: TimeInterval = 0
+    private var waitingSince = Date.distantPast
+    var backgroundStarting: Bool {
+        registering && (!backgroundReady || !proxyReady) && service.status != .requiresApproval && registrationError == nil
+    }
+    private static let agentPlist = "local.timeback.agent.plist"
+    private var service = SMAppService.agent(plistName: Focus.agentPlist)
     #if DEBUG_PREVIEW
     let preview = true
     private let boot: String? = "preview-session"
@@ -115,7 +122,10 @@ final class Focus: ObservableObject {
         let statusFile = folder.appendingPathComponent("agent-status.json")
         if let data = try? Data(contentsOf: statusFile),
            let status = try? JSONDecoder().decode(AgentStatus.self, from: data),
-           now.timeIntervalSince1970 - status.updated < 7 {
+           (0..<7).contains(now.timeIntervalSince1970 - status.updated),
+           status.updated >= waitingSince.timeIntervalSince1970 {
+            runningBuild = status.build
+            lastHeartbeat = status.updated
             backgroundReady = true
             browserStatus = status.browserStatus
             countdowns = status.countdowns ?? [:]
@@ -126,29 +136,52 @@ final class Focus: ObservableObject {
             browserStatus = nil
             countdowns = [:]
             proxyReady = false
-            backgroundMessage = registrationError ?? (service.status == .requiresApproval
+            runningBuild = nil
+            backgroundMessage = service.status == .requiresApproval
                 ? "Разреши фоновую работу в настройках macOS"
-                : "Фоновая служба недоступна")
+                : registrationError ?? (registering ? "Запуск службы…" : "Фоновая служба недоступна")
         }
     }
 
     private var registering = false
+    private func refreshAgentRegistration() async throws {
+        try await service.unregister()
+        // Let launchd retire the old executable before registering its replacement.
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        service = SMAppService.agent(plistName: Self.agentPlist)
+    }
+
     func startBackground(force: Bool = false) {
         guard !preview, !registering else { return }
         registering = true
+        registrationError = nil
         Task { @MainActor in
-            defer { registering = false }
+            defer { registering = false; tick() }
             do {
                 let legacy = SMAppService.agent(plistName: "local.focuswindow.agent.plist")
                 if legacy.status == .enabled || legacy.status == .requiresApproval { try? await legacy.unregister() }
                 let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
-                let registrationStarted = Date()
+                let previousBuild = UserDefaults.standard.string(forKey: "agentBuild")
+                if !force && service.status == .enabled {
+                    // Keep a healthy older helper running while macOS updates the
+                    // registered bundle's signature. On wake allow a fresh sample.
+                    let updating = backgroundReady && (runningBuild ?? previousBuild) != build
+                    for _ in 0..<(updating ? 32 : 3) {
+                        if backgroundReady && (runningBuild ?? previousBuild) == build { return }
+                        if updating && !backgroundReady { break }
+                        try await Task.sleep(nanoseconds: 1_000_000_000)
+                        tick()
+                    }
+                    service = SMAppService.agent(plistName: Self.agentPlist)
+                    if backgroundReady && runningBuild == build { return }
+                }
                 var changedRegistration = false
-                if service.status == .enabled && (force || UserDefaults.standard.string(forKey: "agentBuild") != build || !backgroundReady) {
-                    try await service.unregister()
+                if service.status == .enabled {
+                    try await refreshAgentRegistration()
                     changedRegistration = true
                 }
                 if service.status == .notRegistered || service.status == .notFound {
+                    waitingSince = Date()
                     try service.register()
                     changedRegistration = true
                 }
@@ -156,25 +189,29 @@ final class Focus: ObservableObject {
                     // launchd can accept registration but reject the first launch
                     // while refreshing the updated helper's launch constraint.
                     // Trust a new heartbeat, not the registration status alone.
-                    for attempt in 0..<3 {
-                        for _ in 0..<8 {
+                    // Repeated launches while macOS still has the old signature
+                    // cached can produce several identical crash reports.
+                    for (attempt, seconds) in [30, 10].enumerated() {
+                        for _ in 0..<seconds {
                             try await Task.sleep(nanoseconds: 1_000_000_000)
                             tick()
-                            if let data = try? Data(contentsOf: folder.appendingPathComponent("agent-status.json")),
-                               let status = try? JSONDecoder().decode(AgentStatus.self, from: data),
-                               status.updated >= registrationStarted.timeIntervalSince1970,
-                               Date().timeIntervalSince1970 - status.updated < 5 {
+                            if service.status == .requiresApproval { return }
+                            if backgroundReady && runningBuild == build && proxyReady &&
+                               Date().timeIntervalSince1970 - lastHeartbeat < 5 {
                                 UserDefaults.standard.set(build, forKey: "agentBuild")
                                 registrationError = nil
                                 return
                             }
                         }
-                        if attempt < 2 && service.status == .enabled {
-                            try await service.unregister()
-                            try service.register()
+                        if attempt == 0 {
+                            if service.status == .enabled { try await refreshAgentRegistration() }
+                            waitingSince = Date()
+                            if service.status == .notRegistered || service.status == .notFound {
+                                try service.register()
+                            }
                         }
                     }
-                    registrationError = "Служба не запустилась. Повтори запуск в настройках Time Back."
+                    registrationError = "Перезапусти службу в настройках Time Back."
                     tick()
                     return
                 }

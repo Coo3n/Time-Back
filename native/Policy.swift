@@ -192,6 +192,7 @@ struct AgentStatus: Codable {
     let error: String?
     var browserStatus: [String: String]?
     var countdowns: [String: Int]?
+    var build: String?
 }
 
 struct UsageState: Codable {

@@ -6,6 +6,7 @@
 }
 .device .overlay.preferences {
   inset:32px 17px var(--toast-space,0px);margin-block:auto;width:auto;height:max-content;
+  margin-inline:auto;max-width:calc(100vw - 28px);
   max-height:calc(100% - 48px - var(--toast-space,0px));border-radius:20px;
   background:var(--surface);padding:15px 16px 17px;scrollbar-gutter:auto;scrollbar-width:thin;
   box-shadow:0 12px 32px #0005,inset 0 0 0 1px #e1ebff1c
@@ -34,16 +35,16 @@
 .preferences .wide {margin:12px 0 0;font-size:13px;min-height:42px;border-radius:var(--control-radius)}
 .preferences>.header-link {margin-top:8px}
 .preferences .site-advanced {margin-top:9px}
-.preferences summary {
+.preferences summary,.confirm-sheet summary {
   display:flex;align-items:center;gap:8px;list-style:none;
   font-size:13px;line-height:18px;padding:8px 6px
 }
-.preferences summary::-webkit-details-marker {display:none}
-.preferences summary::before {
+.preferences summary::-webkit-details-marker,.confirm-sheet summary::-webkit-details-marker {display:none}
+.preferences summary::before,.confirm-sheet summary::before {
   content:"";width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;
   transform:rotate(45deg);margin-right:1px
 }
-.preferences details[open]>summary::before {transform:rotate(135deg);margin-bottom:3px}
+.preferences details[open]>summary::before,.confirm-sheet details[open]>summary::before {transform:rotate(135deg);margin-bottom:3px}
 .preferences .site-advanced[open] {display:block}
 .preferences .site-advanced button {margin:4px 0 0;padding:8px 6px;display:block;font-size:13px}
 .preferences .site-advanced .network-restore {color:var(--danger);min-height:34px}
@@ -71,3 +72,31 @@
 .preferences .service-details[open] {width:100%}
 .device .preferences .service-details .settings-note {margin:5px 0 0;font-size:12px}
 .device .preferences .service-error {color:var(--danger);margin-top:6px}
+
+/* Keep the consequence and both choices in view, even on a narrow window. */
+.device .overlay.input-sheet {
+  max-width:min(322px,calc(100vw - 28px));margin-inline:auto;border-radius:16px;padding:16px
+}
+.device .input-sheet h3 {font-size:17px;line-height:22px;margin:0 0 5px}
+.device .input-sheet p {margin:0;line-height:18px;text-wrap:pretty}
+.device .input-sheet input {margin:10px 0 0}
+.device .input-sheet .field-error {margin:6px 0 0}
+.device .input-sheet .buttons {gap:8px;margin-top:14px}
+.device .input-sheet .buttons button {min-height:37px;padding:8px;border-radius:10px}
+.device .remove-sheet .remove-target {
+  max-height:56px;overflow:auto;scrollbar-width:thin;margin:0 0 4px;line-height:18px
+}
+.device .more-info summary {
+  padding:5px 0;cursor:pointer;min-height:29px;color:var(--blue);width:fit-content
+}
+.device .more-info summary:hover {color:var(--ink)}
+.device .more-info[open]>:last-child {
+  margin:2px 0 0;max-height:106px;overflow:auto;scrollbar-width:thin;line-height:18px;white-space:pre-line
+}
+.device .confirm-sheet:has(details:not([open])) .buttons {margin-top:7px}
+.device .preferences:is(.counter-page,.guard-page,.sites-page,.install-page) {padding:13px 15px 14px}
+.device .preferences:is(.counter-page,.guard-page,.sites-page,.install-page) .wide {min-height:38px;padding-block:9px;margin-top:10px}
+.device .preferences .connection-row[data-counter] {min-height:46px;padding-block:6px}
+.device .preferences .connection-row[data-counter] small {margin-top:1px}
+.device .preferences .install-steps {padding:10px 12px;line-height:18px}
+.device .preferences .install-steps li+li {margin-top:8px}

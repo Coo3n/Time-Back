@@ -56,7 +56,7 @@
 /* A single clipped tint. No elements are inserted into labels or flex rows.
    The window buttons keep their platform-specific glyphs and hit areas. */
 .device button:enabled:active {opacity:1}
-.device :is(button:enabled:not(.chrome button),summary,.choice:has(input:enabled))::after {
+.device :is(button:enabled:not(.chrome button,.target-row button),summary,.choice:has(input:enabled),.target-row)::after {
   content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
   background:var(--press);opacity:0;
 }
@@ -64,8 +64,6 @@
 #togglePower,#home[data-sky]:not([data-sky=night]) :is(.icon-button,#calendarOpen,#commonRules) {
   --press:#08234b;
 }
-.device :is(button:enabled:not(.chrome button),summary,.choice:has(input:enabled)):is(:active,[data-key-press])::after,
-.device .choice:has(input:enabled:active)::after {opacity:.115}
 .device .chrome button:enabled:active {filter:brightness(.8)}
 .device :is(input:not([type=checkbox]),select):enabled:active {box-shadow:inset 0 0 0 1px var(--blue)}
 
@@ -73,16 +71,12 @@
   #home :is(.nav-row,#homeAdd,#homeNotice):enabled:hover,
   .device :is(.back,.header-link,.text-action):enabled:hover,
   .device summary:hover {background-color:var(--lit);text-decoration:none;color:var(--ink)}
-  #home .icon-button:enabled:hover,.device .row-remove:enabled:hover {background-color:#accbff25;color:var(--blue)}
+  #home .icon-button:enabled:hover {background-color:#accbff25;color:var(--blue)}
   #home #commonRules:enabled:hover {background:#bbdaff0f}
   .device #home[data-sky]:not([data-sky=night]) #commonRules:enabled:hover {background:#fffaf022}
   #home #calendarOpen:enabled:hover svg {transform:none}
-  #home .today-row:enabled:hover,.device .item:enabled:hover,
-  .device .settings-page button.connection-row:enabled:hover,.device .preset-row:enabled:hover,
-  .device .add-type-choice:enabled:hover,.device .overlay .choice:has(input:enabled):hover {
-    color:var(--ink);background-color:var(--lit)
-  }
-  .device .overlay .series-choice:enabled:hover {background-color:var(--raised)}
+  .device .add-type-choice:enabled:hover {color:var(--ink);background-color:var(--lit)}
+  .device .preset-panel .series-choice:enabled:hover {background-color:var(--raised)}
   .device button:enabled:hover :is(.chevron,.preset-chevron), .device button.connection-row:enabled:hover>svg {color:var(--blue)}
   #list .filters button:enabled:hover {background-color:var(--raised);color:var(--ink)}
   #list .filters button.selected:enabled:hover {background-color:#4b6082}
@@ -101,15 +95,53 @@
   .device .cal-day:enabled:hover {box-shadow:inset 0 0 0 1.5px #dce8ff99}
   .device .cal-day[aria-pressed=true]:enabled:hover {box-shadow:inset 0 0 0 2px white,inset 0 0 0 4px #dce8ff30}
 }
+/* A divided list has one continuous highlight per row, including its menu.
+   Fade the two adjacent rules without changing border widths or hit areas. */
+#list .target-row {
+  position:relative;margin-inline:-6px;padding-inline:6px;border-color:transparent;
+}
+#list .target-row+.target-row::before {
+  content:"";position:absolute;inset:-1px 6px auto 52px;height:1px;
+  background:var(--line);pointer-events:none
+}
+#list .target-row button:enabled:hover {background:transparent}
+#list .row-remove:enabled:hover {color:var(--blue)}
+.device :is(.today-row,.target-row,.connection-row,.preset-row:not(.preset-panel>.series-choice),.choice) {
+  --press:linear-gradient(90deg,transparent,#b6d2ff 26px,#b6d2ff calc(100% - 26px),transparent);
+}
+#home .today-row:hover,.device .settings-page button.connection-row:enabled:hover,
+.device .preset-row:not(.preset-panel>.series-choice):is(:hover,:active) {background-color:transparent}
+.device .overlay .choice:has(input:enabled):hover {background-color:#ffffff04}
+.device .overlay .choice:has(input:enabled:checked):hover {background-color:#90b8ff0b}
+@media (hover:hover) {
+  .device :is(.today-row,.connection-row,.preset-row:not(:where(.preset-panel>.series-choice))):enabled:hover::after,
+  .device .choice:has(input:enabled):hover::after,
+  .device .target-row:has(button:enabled:hover)::after {opacity:.068}
+}
+.device :is(button:enabled:not(.chrome button,.target-row button),summary,.choice:has(input:enabled)):is(:active,[data-key-press])::after,
+.device .choice:has(input:enabled:active)::after,
+.device .target-row:has(button:enabled:is(:active,[data-key-press]))::after {opacity:.115}
+.device :is(.today-row,.target-row,.connection-row,.preset-row,.choice):not(:disabled,.read-only):is(
+  :hover,:active,:focus-visible,[data-key-press],:has(:focus-visible,[data-key-press])
+) {
+  --line:transparent;
+  & + * {--line:transparent}
+}
+#editor .divider:has(+ .setting button:enabled:is(:hover,:active,:focus-visible,[data-key-press])) {
+  --line:transparent
+}
 @media (prefers-reduced-motion:no-preference) {
   .device :is(button,summary,select,input,.choice) {
     transition:background-color .14s var(--ease-out),color .14s var(--ease-out),box-shadow .14s var(--ease-out),border-color .14s var(--ease-out)
   }
   .device :is(.chevron,.preset-chevron,.connection-row>svg:last-child) {transition:color .14s var(--ease-out)}
   .device .switch:before {transition:transform .17s var(--ease-out)}
-  .device :is(button:not(.chrome button),summary,.choice)::after {transition:opacity .14s var(--ease-out)}
+  .device :is(.target-row,.connection-row,.preset-row,.choice)::before,
+  .device .today-copy,#editor .divider {transition:background-color .12s var(--ease-out),border-color .12s var(--ease-out)}
+  .device :is(button:not(.chrome button),summary,.choice,.target-row)::after {transition:opacity .14s var(--ease-out)}
   .device :is(button:not(.chrome button),summary,.choice):is(:active,[data-key-press])::after,
-  .device .choice:has(input:active)::after {transition-duration:.035s}
+  .device .choice:has(input:active)::after,
+  .device .target-row:has(button:is(:active,[data-key-press]))::after {transition-duration:.035s}
 }
 
 /* Reserve space only inside the scrolling region. Action buttons stay put. */

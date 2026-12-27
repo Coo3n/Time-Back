@@ -10,7 +10,7 @@ body[data-platform=windows] #windowBar {
 }
 body[data-platform=windows] #windowBar .pywebview-drag-region {pointer-events:auto}
 body[data-platform=windows] .device:has(#home.on:not([inert])) #windowBar .pywebview-drag-region {margin-left:52px}
-body[data-platform=windows] .device:has(#home.on[data-sky]:not([data-sky=night])):not(:has(.settings-page)) #windowBar {color:#11233c}
+body[data-platform=windows] .device:has(#home.on[data-sky]:not([data-sky=night])):not(:has(.settings-page,.site-picker,.preset-panel)) #windowBar {color:#11233c}
 body[data-platform=windows] #windowBar button {
   position:relative;display:grid;place-items:center;transition-property:background-color;
   width:44px;height:32px;background:transparent;box-shadow:none;border-radius:0;

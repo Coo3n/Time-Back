@@ -87,13 +87,28 @@ async function check(browser, platform) {
   assert.equal(await row('guard').isVisible(),mac);
   assert.match(await row('service').innerText(),/Служба работает/);
   assert.ok(!await row('apps').isVisible());
+  if(mac) {
+    await p.evaluate(async()=>{
+      Object.assign(fixture,{backgroundReady:false,proxyReady:false,backgroundStarting:true});
+      await refresh();
+    });
+    assert.match(await row('service').innerText(),/Запуск службы/);
+    assert.ok(!await row('apps').isVisible());
+    assert.ok(!await menu.locator('.service-error').isVisible());
+    assert.ok(await el('#lockAll').isDisabled());
+    assert.ok(!await el('#togglePower').isDisabled(),'turning off a running rule stays available');
+    await p.evaluate(async()=>{fixture.backgroundStarting=false;await refresh()});
+    assert.ok(await row('apps').isVisible(),'real outages should still offer recovery');
+    await p.evaluate(async()=>{fixture.backgroundReady=fixture.proxyReady=true;await refresh()});
+    assert.match(await row('service').innerText(),/Служба работает/);
+    assert.ok(!await row('apps').isVisible());
+  }
   assert.doesNotMatch(await menu.innerText(),/Включить без закрепления|Выключить ограничения|До закрытия/);
   await picture('settings');
-  const normal=await row('summary').evaluate(e=>getComputedStyle(e).backgroundColor);
   await row('summary').hover();
-  await p.waitForFunction(bg=>getComputedStyle(document.querySelector('[data-connection=summary]')).backgroundColor!==bg,normal);
-  await p.mouse.down();
   await p.waitForFunction(()=>+getComputedStyle(document.querySelector('[data-connection=summary]'),'::after').opacity>0);
+  await p.mouse.down();
+  await p.waitForFunction(()=>+getComputedStyle(document.querySelector('[data-connection=summary]'),'::after').opacity>.09);
   assert.equal(await menu.locator('.tap-wave').count(),0);
   await picture('pressed');
   await p.mouse.up();
