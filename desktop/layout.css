@@ -124,12 +124,13 @@
 .preset-panel[data-kind=cinema] h3:has(+.connection-intro) {margin-bottom:8px}
 .preset-panel[data-kind=cinema] h3+.connection-intro {margin-bottom:12px;line-height:18px;font-size:13px}
 .device .preset-panel[data-kind=cinema]:not(:has(.series-choice)) .choice {min-height:37px;padding-block:8px}
-.preset-panel .items {padding:0;scrollbar-width:thin;border-radius:14px}
-.preset-panel .items:has(.choice) {background:#ffffff04}
+.preset-panel .items {padding:0}
 .device .preset-panel .choice {
   min-height:42px;gap:12px;padding:9px 13px;font-size:14px;line-height:19px;
-  border:0;border-radius:0;overflow-wrap:anywhere
+  border:0;border-radius:0;overflow-wrap:anywhere;background-color:#ffffff04
 }
+.device .preset-panel .choice:first-child {border-top-left-radius:14px;border-top-right-radius:14px}
+.device .preset-panel .choice:last-child {border-bottom-left-radius:14px;border-bottom-right-radius:14px}
 .preset-panel .choice+.choice::before {
   content:"";position:absolute;inset:0 12px auto 42px;height:1px;background:var(--line)
 }

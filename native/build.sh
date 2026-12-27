@@ -9,14 +9,16 @@ test ! -e "$app"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 bundle="$scratch/Time Back.app/Contents"
-mkdir -p "$bundle/MacOS" "$bundle/Resources" "$bundle/Library/LaunchAgents" "$bundle/Library/LaunchDaemons"
+agent="$bundle/Helpers/TimeBackAgent.app"
+mkdir -p "$bundle/MacOS" "$bundle/Resources" "$bundle/Library/LaunchAgents" "$bundle/Library/LaunchDaemons" "$agent/Contents/MacOS"
 arch="${ARCH:-$(uname -m)}"
 sign_identity="${TIMEBACK_SIGN_IDENTITY:--}"
-cp native/AgentInfo.plist "$scratch/AgentInfo.plist"
+cp native/AgentInfo.plist "$agent/Contents/Info.plist"
 cp native/Info.plist "$bundle/Info.plist"
+/usr/bin/plutil -insert CFBundleShortVersionString -string "$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$bundle/Info.plist")" "$agent/Contents/Info.plist"
 group_sign_args=()
 if [[ -n "${TIMEBACK_APP_GROUP:-}" ]]; then
-    python3 - "$scratch/AgentInfo.plist" "$bundle/Info.plist" "$scratch/AppGroup.entitlements" <<'PY'
+    python3 - "$agent/Contents/Info.plist" "$bundle/Info.plist" "$scratch/AppGroup.entitlements" <<'PY'
 import os, plistlib, sys
 group = os.environ['TIMEBACK_APP_GROUP'].strip()
 if not group or any(c.isspace() for c in group):
@@ -36,7 +38,7 @@ swiftc -parse-as-library -target "$arch-apple-macos14.0" -O -module-cache-path "
 swiftc -parse-as-library -target "$arch-apple-macos14.0" -O -module-cache-path "$scratch/cache" native/SystemProxyPolicy.swift native/RuntimeProxy.swift native/NetworkControl.swift native/NetworkDaemon.swift -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$PWD/native/NetworkInfo.plist" -o "$bundle/MacOS/TimeBackNetwork"
 cp native/local.timeback.network.plist "$bundle/Library/LaunchDaemons/"
 cp native/Agent.swift "$scratch/main.swift"
-swiftc -target "$arch-apple-macos14.0" -O -module-cache-path "$scratch/cache" native/BundledPython.swift native/Policy.swift native/AttemptLog.swift native/ClosingWarning.swift native/SeriesDetector.swift native/BrowserGuard.swift native/BrowserActivity.swift native/SafariAgentSnapshot.swift browser/safari/native/SafariPulse.swift browser/safari/native/SafariGroupBridge.swift "$scratch/main.swift" -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$scratch/AgentInfo.plist" -o "$bundle/MacOS/TimeBackAgent"
+swiftc -target "$arch-apple-macos14.0" -O -module-cache-path "$scratch/cache" native/BundledPython.swift native/Policy.swift native/AttemptLog.swift native/ClosingWarning.swift native/SeriesDetector.swift native/BrowserGuard.swift native/BrowserActivity.swift native/SafariAgentSnapshot.swift browser/safari/native/SafariPulse.swift browser/safari/native/SafariGroupBridge.swift "$scratch/main.swift" -o "$agent/Contents/MacOS/TimeBackAgent"
 cp assets/TimeBack.icns "$bundle/Resources/FocusWindow.icns"
 cp native/local.focuswindow.agent.plist native/local.timeback.agent.plist "$bundle/Library/LaunchAgents/"
 # Only runtime files belong in the app. Safari's optional extension has its own build.
@@ -47,7 +49,7 @@ cp shared/*.py "$resources/shared/"
 cp browser/{extension-id.txt,host.py,install_browser.py} "$resources/browser/"
 rsync -a --exclude='.DS_Store' desktop "$resources/"
 rsync -a --exclude='.DS_Store' browser/extension "$resources/browser/"
-codesign --force --sign "$sign_identity" ${group_sign_args[@]+"${group_sign_args[@]}"} "$bundle/MacOS/TimeBackAgent"
+codesign --force --sign "$sign_identity" ${group_sign_args[@]+"${group_sign_args[@]}"} "$agent"
 codesign --force --sign "$sign_identity" "$bundle/MacOS/TimeBackNetwork"
 codesign --force --sign "$sign_identity" ${group_sign_args[@]+"${group_sign_args[@]}"} "${bundle%/Contents}"
 codesign --verify --deep --strict "${bundle%/Contents}"

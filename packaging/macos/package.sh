@@ -42,7 +42,11 @@ ARCH="$arch" /bin/bash native/build.sh "$stage"
 app="$stage/Time Back.app"
 resources="$app/Contents/Resources"
 runtime="$resources/python/bin/python3"
-for executable in "$app"/Contents/MacOS/{FocusWindow,TimeBackAgent,TimeBackNetwork} "$runtime"; do
+agent="$app/Contents/Helpers/TimeBackAgent.app"
+program="$(/usr/bin/plutil -extract BundleProgram raw "$app/Contents/Library/LaunchAgents/local.timeback.agent.plist")"
+[[ "$app/$program" == "$agent/Contents/MacOS/TimeBackAgent" ]]
+/usr/bin/codesign --verify --strict "$agent"
+for executable in "$app"/Contents/MacOS/{FocusWindow,TimeBackNetwork} "$app/$program" "$runtime"; do
     /usr/bin/lipo "$executable" -verify_arch "$arch"
     /usr/bin/codesign --verify --strict "$executable"
 done

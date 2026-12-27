@@ -7,8 +7,37 @@
 .device :is(.back,.header-link,.nav-row,.item,.text-action,.connection-row,.choice,summary),
 #homeAdd,#homeNotice {border-radius:9px}
 .device :is(.choice,summary,select,.choice input) {cursor:pointer}
-.device :is(.items,.settings-scroll,.overlay,#todayList) {scrollbar-color:#586981 transparent}
-.device .preset-list::-webkit-scrollbar-thumb{background:#586981}
+.device .overlay {scrollbar-color:#586981 transparent}
+
+/* Put the native scrollbar in the window inset. Its 10px hit area stays
+   outside the rows, even when the visible thumb widens on hover. */
+.device :is(#todayList,.items,.settings-scroll) {
+  --rail:10px;
+  --edge-space:calc(var(--inset) - 4px);
+  margin-inline-end:calc(-1 * var(--edge-space));
+  padding-inline-end:calc(var(--edge-space) - var(--rail));
+  overflow-y:scroll;
+  overflow-x:hidden;
+  scrollbar-color:auto;
+  scrollbar-width:auto;
+}
+/* The home row's hover background extends 6px beyond the text. */
+#home #todayList {padding-inline-end:calc(var(--edge-space) - var(--rail) - 6px)}
+.device :is(#todayList,.items,.settings-scroll)::-webkit-scrollbar {width:var(--rail)}
+.device :is(#todayList,.items,.settings-scroll)::-webkit-scrollbar-thumb {
+  min-height:28px;
+  border:3px solid transparent;
+  border-radius:10px;
+  background:#64748f;
+  background-clip:padding-box;
+}
+.device :is(#todayList,.items,.settings-scroll)::-webkit-scrollbar-thumb:hover {
+  border-inline-width:2px;background-color:#98aacc
+}
+.device :is(#todayList,.items,.settings-scroll)::-webkit-scrollbar-thumb:active {background-color:#b4ceff}
+@media (forced-colors:active) {
+  .device :is(#todayList,.items,.settings-scroll)::-webkit-scrollbar-thumb {background-color:ButtonText}
+}
 .device :is(summary,select,.choice,button):focus-visible,
 .device .choice:has(input:focus-visible) {outline:2px solid #b2d6ff;outline-offset:-2px}
 .device :is(.primary,.days button:not(.unselected),.budget button.selected):focus-visible,

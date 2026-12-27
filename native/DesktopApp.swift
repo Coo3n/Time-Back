@@ -69,11 +69,25 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
         window.invalidateShadow()
         let root = Bundle.main.resourceURL!.appendingPathComponent("desktop")
         web.loadFileURL(root.appendingPathComponent("index.html"), allowingReadAccessTo: root)
-        window.center(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        window.center()
+        showMainWindow(NSApp)
+    }
+
+    private func showMainWindow(_ application: NSApplication) {
+        guard let window else { return }
+        if application.isHidden { application.unhide(nil) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(window.frame) }) {
+            window.center()
+        }
+        window.makeKeyAndOrderFront(nil)
+        application.activate()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        window.makeKeyAndOrderFront(nil); return true
+        showMainWindow(sender)
+        return false
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 

@@ -6,10 +6,14 @@
 	<string>local.timeback.agent</string>
 	<key>CFBundleName</key>
 	<string>TimeBackAgent</string>
+	<key>CFBundleExecutable</key>
+	<string>TimeBackAgent</string>
 	<key>CFBundlePackageType</key>
-	<string>BNDL</string>
+	<string>APPL</string>
 	<key>CFBundleVersion</key>
-	<string>12</string>
+	<string>13</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Time Back проверяет вкладки для ограничений сайтов и дневных лимитов. Правило «Сериалы» распознаёт серии по заголовку и адресу страницы на этом Mac. Адреса и заголовки не сохраняются.</string>
 </dict>

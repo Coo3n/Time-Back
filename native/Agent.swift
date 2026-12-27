@@ -3,6 +3,9 @@ import AppKit
 import Darwin
 import CoreGraphics
 
+// Only the registered launchd job may run the agent. Opening the nested
+// helper in Finder must not create another timer or a competing proxy.
+guard ProcessInfo.processInfo.environment["TIMEBACK_LAUNCH_AGENT"] == "1" else { exit(0) }
 NSApplication.shared.setActivationPolicy(.accessory)
 let closingWarning = ClosingWarning()
 let browserGuard = BrowserGuard()
@@ -14,14 +17,11 @@ let attemptTracker = AttemptTracker(folder: folder)
 browserGuard.onAttempt = { attemptTracker.site(at: $0) }
 let rulesFile = folder.appendingPathComponent("native-rules.json")
 let statusFile = folder.appendingPathComponent("agent-status.json")
-var executableSize: UInt32 = 4096
-var executablePath = [CChar](repeating: 0, count: Int(executableSize))
-if _NSGetExecutablePath(&executablePath, &executableSize) != 0 {
-    executablePath = [CChar](repeating: 0, count: Int(executableSize))
-    _NSGetExecutablePath(&executablePath, &executableSize)
-}
-let source = URL(fileURLWithPath: String(cString: executablePath)).resolvingSymlinksInPath().deletingLastPathComponent()
-    .deletingLastPathComponent().appendingPathComponent("Resources/shared/worker.py")
+// The helper has its own AppKit identity, but shares the host's runtime.
+// Time Back.app/Contents/Helpers/TimeBackAgent.app -> Time Back.app/Contents/Resources
+let resources = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("Resources", isDirectory: true)
+let source = resources.appendingPathComponent("shared/worker.py")
 let safariAppGroup = (Bundle.main.object(forInfoDictionaryKey: "TimeBackAppGroup") as? String)?
     .trimmingCharacters(in: .whitespacesAndNewlines)
 let safariConfigured = safariAppGroup?.isEmpty == false
@@ -89,7 +89,7 @@ func tick() {
     closingWarning.update(countdowns, names: names, now: now)
     if proxy?.isRunning != true, now.timeIntervalSince(proxyAttempt) > 10 {
         proxyAttempt = now
-        if let python = try? BundledPython.executable(in: source.deletingLastPathComponent().deletingLastPathComponent()) {
+        if let python = try? BundledPython.executable(in: resources) {
             let process = Process()
             process.executableURL = python
             process.environment = BundledPython.environment()
