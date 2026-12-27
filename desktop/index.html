@@ -51,20 +51,26 @@
   <button class="header-link" onclick="replaceSchedule()">Заменить расписание</button>
  </div>
  <div id="scheduleFields">
-
- <div id="slots">
-  <div class="slot" role="group" aria-label="Часы доступа">
+  <div id="slots"></div>
+  <button type="button" class="header-link" id="addSlot" onclick="addSlot()" aria-controls="slots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Добавить окно</button>
+  <p class="hint" id="slotsNote" aria-live="polite" hidden></p>
+ </div>
+ <template id="slotTemplate">
+  <div class="slot" role="group">
+   <div class="slot-head" hidden>
+    <span class="slot-label"></span>
+    <button type="button" class="slot-remove"></button>
+   </div>
    <div class="time-row"><span>С</span><input type="time" required aria-label="Начало"><span>до</span><input type="time" required aria-label="Конец">
    </div>
-   <div class="daylight" id="daylight" aria-hidden="true">
+   <div class="daylight" aria-hidden="true">
      <div class="hour-strip"><i></i><i></i></div>
      <div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
    </div>
    <div class="days" role="group" aria-label="Дни начала доступа"><button>Пн</button><button>Вт</button><button>Ср</button><button>Чт</button><button>Пт</button><button>Сб</button><button>Вс</button></div>
-   <span id="slotNote" class="slot-note" aria-live="polite" hidden></span>
+   <span class="slot-note" aria-live="polite" hidden></span>
   </div>
- </div>
- </div>
+ </template>
 </div>
 <div class="divider"></div>
 <div class="setting"><h3 id="budgetHeading" tabindex="-1">Лимит в день</h3><button id="budgetSwitch" class="switch" role="switch" aria-labelledby="budgetHeading" aria-controls="budgetPanel" aria-checked="true" onclick="toggleSection(this,'budgetPanel')"></button></div>

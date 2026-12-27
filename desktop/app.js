@@ -145,17 +145,25 @@ function accessHours(s){
  }
  return [...groups.values()].map(slot=>({...slot,days:slot.days.sort((a,b)=>a-b)}));
 }
+function windowCount(n){
+ const tens=n%100;
+ return n+' '+(n%10===1&&tens!==11?'окно':n%10>=2&&n%10<=4&&(tens<12||tens>14)?'окна':'окон');
+}
 function accessPeriod(slots){
  if(!slots.length)return 'Всегда закрыто';
  if(slots.length===1)return slots[0].start+'–'+slots[0].end;
  const ranges=weeklyUnion(slots);
  if(ranges.length===1&&ranges[0][1]===weekMinutes&&ranges[0][0]===0)return 'Всегда открыто';
- const n=slots.length,tens=n%100;
- return n+' '+(n%10===1&&tens!==11?'интервал':n%10>=2&&n%10<=4&&(tens<12||tens>14)?'интервала':'интервалов');
+ return windowCount(slots.length);
+}
+function resourcePeriod(s){
+ const period=accessPeriod(accessHours(s));
+ return s.scheduleMode!=='block'&&s.extraSlots?.length&&!period.startsWith('Всегда')
+  ?windowCount(1+s.extraSlots.length):period;
 }
 function scheduleSummary(s){
  if(s.scheduleEnabled===false)return s.limitMinutes?s.limitMinutes+' мин/день':'Без расписания';
- const period=accessPeriod(accessHours(s));
+ const period=resourcePeriod(s);
  return period.startsWith('Всегда')?period:'Доступ · '+period;
 }
 function remaining(key){return Math.max(0,Math.ceil(effective(key).limitMinutes*60-total(key)))}
@@ -323,25 +331,53 @@ async function lockAll(){
  }catch(e){lockError=e.message}
  finally{locking=false;renderHome()}
 }
+// Show the current or next uninterrupted span. Extend the week at both
+// edges so a Sunday night window still starts on Sunday after midnight.
+function upcomingAccess(slots,now=new Date()){
+ const spans=weeklyUnion(slots);
+ if(!spans.length||spans[0][0]===0&&spans[0][1]===weekMinutes)return null;
+ if(spans.length>1&&spans[0][0]===0&&spans.at(-1)[1]===weekMinutes){
+  const first=spans.shift();
+  spans.at(-1)[1]+=first[1];
+ }
+ const today=(now.getDay()+6)%7;
+ const minute=today*dayMinutes+now.getHours()*60+now.getMinutes();
+ for(const delta of [-weekMinutes,0,weekMinutes]){
+  for(const [a,b] of spans){
+   const start=a+delta,end=b+delta;
+   if(end<=minute)continue;
+   const active=start<=minute,day=Math.floor(start/dayMinutes);
+   const name=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+   const when=active?'Сейчас открыто':day===today?'Сегодня':day===today+1?'Завтра':name[day%7];
+   const long=end-start>=dayMinutes;
+   const label=long?when+' · до '+name[Math.floor(end/dayMinutes)%7].toLowerCase():when;
+   return {start:clockTime(start+weekMinutes),end:clockTime(end),label};
+  }
+ }
+ return null;
+}
 function renderSchedule(s){
  const enabled=s.scheduleEnabled,limited=s.limitMinutes>0;
  const slots=enabled?accessHours(s):[],single=slots.length===1;
  const period=enabled?accessPeriod(slots):limited?s.limitMinutes+' мин в день':'Без ограничений';
+ const count=!enabled?0:s.scheduleMode==='block'?slots.length:1+(s.extraSlots||[]).length;
+ const next=count>1?upcomingAccess(slots):null;
+ const span=next||(single?slots[0]:null);
  const days=single?[...new Set(slots[0].days)].sort().join(''):'';
- let detail=!single?(slots.length>1&&!period.startsWith('Всегда')?'Часы доступа':state.locked?'Посмотреть правила':'Настроить'):
+ let detail=next?next.label:!single?(state.locked?'Посмотреть правила':'Настроить'):
   days==='0123456'?'Каждый день':days==='01234'?'По будням':days==='56'?'По выходным':
   [...days].map(day=>['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][day]).join(', ');
- if(enabled&&limited)detail=(!single?'':detail+' · ')+s.limitMinutes+' мин в день';
- setText(document.getElementById('commonTitle'),enabled?'Часы доступа':'Общие правила');
+ if(enabled&&limited)detail=(span?detail+' · ':'')+s.limitMinutes+' мин в день';
+ setText(document.getElementById('commonTitle'),enabled?'Часы доступа'+(count>1?' · '+windowCount(count):''):'Общие правила');
  const hours=document.getElementById('commonHours');
- if(!single)setText(hours,period);
- else if(hours.textContent!==period||!hours.firstElementChild){
+ if(!span)setText(hours,period);
+ else if(hours.textContent!==span.start+'–'+span.end||!hours.firstElementChild){
   const dash=document.createElement('span');
   dash.textContent='–';
-  hours.replaceChildren(slots[0].start,dash,slots[0].end);
+  hours.replaceChildren(span.start,dash,span.end);
  }
  setText(document.getElementById('commonDays'),detail);
- hours.classList.toggle('summary',!single);
+ hours.classList.toggle('summary',!span);
 }
 function renderHome(){
  setSky();
@@ -402,7 +438,7 @@ function renderHome(){
    if(kind)n.status.prepend(drawIcon(kind));
   }
   setText(n.label,key===seriesKey&&['По расписанию','На паузе'].includes(label)?'На любых сайтах':label);
-  const value=s.limitMinutes?displayRemaining(key):inherited?'':s.scheduleEnabled?accessPeriod(accessHours(s)):'Без ограничений';
+  const value=s.limitMinutes?displayRemaining(key):inherited?'':s.scheduleEnabled?resourcePeriod(s):'Без ограничений';
   const detail=s.limitMinutes?'из '+s.limitMinutes+' мин':'';
   n.value.parentElement.hidden=!value;
   setText(n.value,value);
@@ -495,7 +531,8 @@ function renderList(){
 
 function setFilter(b){closeAddMenu(false);currentFilter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-pressed',String(x===b))});listSignature='';renderList()}function filter(){listSignature='';renderList()}
 function setSwitch(button,value){button.setAttribute('aria-checked',String(value))}function toggleSwitch(button){setSwitch(button,button.getAttribute('aria-checked')!=='true')}function toggleSection(button,id){toggleSwitch(button);document.getElementById(id).hidden=button.getAttribute('aria-checked')!=='true';if(id==='budgetPanel')document.getElementById('audioPanel').style.display=current?.startsWith('domain:')&&button.getAttribute('aria-checked')==='true'?'block':'none';updateSiteLimitNotice()}
-let editorSource=null,initialSlot='',specialSchedule=false;
+const maxEditorSlots=8;
+let editorSource=null,initialSlots='',specialSchedule=false;
 let editorOrigin='list',editorTrigger=null,addition=null;
 function originalHours(key){
  const source=addition?.windows[key]||state.rules.schedules?.[key]||state.rules;
@@ -505,41 +542,112 @@ function originalHours(key){
  return hours;
 }
 function showSchedule(slots){
- specialSchedule=slots.length!==1;
+ specialSchedule=!slots.length||slots.length>maxEditorSlots;
  const info=document.getElementById('scheduleInfo'),preview=document.getElementById('accessPreview');
  info.hidden=!specialSchedule;
  document.getElementById('scheduleFields').hidden=specialSchedule;
  preview.open=false;
+ document.getElementById('slots').replaceChildren();
  if(specialSchedule){
   const period=accessPeriod(slots);
   preview.hidden=period.startsWith('Всегда');
   setText(document.getElementById('scheduleExplanation'),preview.hidden?period+'.':
-   'Сохранено несколько интервалов.');
+   'Сохранено несколько интервалов. Можно заменить их новым расписанием.');
   setText(document.getElementById('accessTimes'),slots.map(({start,end,days})=>
    start+'–'+end+' · '+days.map(d=>['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][d]).join(', ')).join('\n'));
-  return;
+ }else{
+  for(const slot of slots)appendSlot(slot);
  }
- const [slot]=slots;
- document.querySelectorAll('.time-row input').forEach((input,i)=>{
-  input.value=i?slot.end:slot.start;
-  input.oninput=updateEditorScheduleHint;
- });
- document.querySelectorAll('.days button').forEach((b,i)=>{
-  const selected=slot.days.includes(i);
-  b.classList.toggle('unselected',!selected);b.setAttribute('aria-pressed',String(selected));
-  b.onclick=()=>{b.classList.toggle('unselected');b.setAttribute('aria-pressed',String(!b.classList.contains('unselected')));updateEditorScheduleHint()};
- });
- updateEditorScheduleHint();
+ updateSlotRows();
 }
 function replaceSchedule(){
  if(editorReadOnly()||editorSaving)return;
  showSchedule([{start:'19:30',end:'20:00',days:[0,1,2,3,4,5,6]}]);
  document.querySelector('#slots input').focus();
 }
-function readSlot(){
- const [start,end]=document.querySelectorAll('.time-row input');
- const days=[...document.querySelectorAll('.days button')].flatMap((b,i)=>b.classList.contains('unselected')?[]:[i]);
+function appendSlot(slot){
+ const row=document.getElementById('slotTemplate').content.firstElementChild.cloneNode(true);
+ row.querySelectorAll('.time-row input').forEach((input,i)=>{
+  input.value=i?slot.end:slot.start;
+  input.oninput=()=>updateEditorScheduleHint(row);
+ });
+ row.querySelectorAll('.days button').forEach((button,i)=>{
+  const select=value=>{
+   button.classList.toggle('unselected',!value);
+   button.setAttribute('aria-pressed',String(value));
+  };
+  select(slot.days.includes(i));
+  button.onclick=()=>{
+   select(button.classList.contains('unselected'));
+   updateEditorScheduleHint(row);
+  };
+ });
+ const remove=row.querySelector('.slot-remove');
+ remove.append(drawIcon('trash'));
+ remove.onclick=()=>{
+  if(editorReadOnly()||editorSaving)return;
+  const next=row.nextElementSibling||row.previousElementSibling;
+  if(!next)return;
+  row.remove();
+  updateSlotRows();
+  focusSlot(next);
+ };
+ document.getElementById('slots').append(row);
+ return row;
+}
+function readSlot(row){
+ const [start,end]=row.querySelectorAll('.time-row input');
+ const days=[...row.querySelectorAll('.days button')].flatMap((b,i)=>b.classList.contains('unselected')?[]:[i]);
  return {start:start.value,end:end.value,days};
+}
+function slotRows(){return [...document.querySelectorAll('#slots > .slot')]}
+function focusSlot(row){
+ row.scrollIntoView({block:'nearest'});
+ (row.querySelector('[aria-invalid=true]')||row.querySelector('input')).focus({preventScroll:true});
+}
+function updateSlotRows(){
+ const rows=slotRows(),multiple=rows.length>1;
+ document.getElementById('editor').toggleAttribute('data-multiple',multiple);
+ rows.forEach((row,i)=>{
+  const label='Окно '+(i+1),suffix=i?String(i+1):'';
+  row.setAttribute('aria-label',multiple?label:'Часы доступа');
+  row.querySelector('.slot-head').hidden=!multiple;
+  setText(row.querySelector('.slot-label'),label);
+  const remove=row.querySelector('.slot-remove');
+  remove.setAttribute('aria-label',remove.title='Удалить окно '+(i+1));
+  row.querySelector('.slot-note').id='slotNote'+suffix;
+  row.querySelector('.daylight').id='daylight'+suffix;
+  updateSlotHint(row);
+ });
+ updateSlotsNote();
+ updateSlotActions();
+}
+function updateSlotActions(){
+ const rows=slotRows(),locked=editorReadOnly();
+ const add=document.getElementById('addSlot');
+ add.hidden=locked||rows.length>=maxEditorSlots;
+ for(const row of rows)row.querySelector('.slot-remove').hidden=locked||rows.length<2;
+ document.querySelector('#scheduleInfo button').hidden=locked;
+}
+function unionMinutes(slots){return weeklyUnion(slots).reduce((sum,[a,b])=>sum+b-a,0)}
+function nextSlot(slots){
+ // Prefer a free half hour on the same weekdays, with a break after the previous window.
+ const last=slots.at(-1),first=Math.ceil(minuteOfDay(last.end)/30)*30+60;
+ const total=unionMinutes(slots);
+ const candidate=i=>({start:clockTime(first+i),end:clockTime(first+i+30),days:last.days});
+ for(let i=0;i<dayMinutes;i+=30){
+  const slot=candidate(i);
+  if(unionMinutes([...slots,slot])===total+30*slot.days.length)return slot;
+ }
+ return candidate(0);
+}
+function addSlot(){
+ if(editorReadOnly()||editorSaving||specialSchedule||!validEditor())return;
+ const rows=slotRows();
+ if(!rows.length||rows.length>=maxEditorSlots)return;
+ const row=appendSlot(nextSlot(rows.map(readSlot)));
+ updateSlotRows();
+ focusSlot(row);
 }
 function returnFromEditor(){
  addition=null;
@@ -607,8 +715,12 @@ function edit(key,origin=key==='common'?'home':'list'){
  document.getElementById('budgetPanel').hidden=!s.limitMinutes;
  document.getElementById('hoursPanel').hidden=!s.scheduleEnabled;
  document.getElementById('audioPanel').style.display=key.startsWith('domain:')&&s.limitMinutes?'block':'none';
- showSchedule(accessHours(s));
- initialSlot=specialSchedule?'':JSON.stringify(readSlot());
+ // A union is for enforcement, not editing. Keep overlapping, adjacent and
+ // differently ordered allow windows separable, even when they cover a full week.
+ const slots=s.scheduleMode==='block'?accessHours(s):
+  s.days.length?[{start:s.start,end:s.end,days:s.days},...(s.extraSlots||[])]:[];
+ showSchedule(slots);
+ initialSlots=JSON.stringify(slotRows().map(readSlot));
  const options=document.querySelectorAll('.budget button');
  const index=[15,30,60].indexOf(budget);
  options[3].textContent=index<0?budget+' мин':'Свой';
@@ -633,11 +745,13 @@ async function customBudget(button){let value=await inputDialog('Лимит в �
 let editorBaseline=null,editorSaving=false;
 function editorValue(){
  const switches=document.querySelectorAll('#editor .switch'),scheduleEnabled=switches[0].getAttribute('aria-checked')==='true';
- const slot=specialSchedule?null:readSlot();
+ const slots=slotRows().map(readSlot);
  // A timer change preserves legacy hours, including omitted mode and the original day order.
  const source=editorSource||originalHours(current);
- const edited=scheduleEnabled&&slot&&(!source.scheduleEnabled||JSON.stringify(slot)!==initialSlot);
- const schedule=edited?{...slot,extraSlots:[],scheduleMode:'allow'}:source;
+ const changed=JSON.stringify(slots)!==initialSlots;
+ const edited=slots.length&&((changed&&(scheduleEnabled||!slots.some(slotIssue)))||
+  (scheduleEnabled&&!source.scheduleEnabled&&source.scheduleMode!=='block'));
+ const schedule=edited?{...slots[0],extraSlots:slots.slice(1),scheduleMode:'allow'}:source;
  let value={...schedule,scheduleEnabled,
    limitMinutes:switches[1].getAttribute('aria-checked')==='true'?budget:0,backgroundAudio:switches[2].getAttribute('aria-checked')==='true'};
  if(current==='common'){if(state.rules.backgroundAudio===undefined)delete value.backgroundAudio;else value.backgroundAudio=state.rules.backgroundAudio}
@@ -647,6 +761,7 @@ function editorValue(){
 function editorDirty(){return editorBaseline!==null&&JSON.stringify(editorValue())!==editorBaseline}
 function configureEditorState(){
  const locked=editorReadOnly();
+ updateSlotActions();
  document.querySelectorAll('#editor input, #editor .switch, #hoursPanel button, #editor .budget button, #draftPicker').forEach(e=>e.disabled=locked||editorSaving);
  const save=document.querySelector('#editor .header-link');
  setText(save,locked?'Готово':addition?addition.keys.length>1?'Закрепить все':'Закрепить':'Сохранить');
@@ -664,30 +779,44 @@ function slotIssue(slot){
  if(!slot.days.length)return 'Выбери хотя бы один день.';
  return '';
 }
-function updateEditorScheduleHint(){
- const s=readSlot(),issue=slotIssue(s),note=document.getElementById('slotNote');
- const strip=document.getElementById('daylight');
+function updateSlotHint(row){
+ const s=readSlot(row),issue=slotIssue(s),note=row.querySelector('.slot-note');
+ const strip=row.querySelector('.daylight');
  strip.hidden=!!issue;
  if(!issue){
   strip.style.setProperty('--from',minuteOfDay(s.start)/dayMinutes*100+'%');
   strip.style.setProperty('--to',minuteOfDay(s.end)/dayMinutes*100+'%');
   strip.classList.toggle('overnight',s.start>s.end);
  }
- note.textContent=issue||(s.start>s.end?'До '+s.end+' следующего дня.':'');
+ setText(note,issue||(s.start>s.end?'До '+s.end+' следующего дня.':''));
  note.classList.toggle('error',!!issue);note.hidden=!note.textContent;
- for(const field of document.querySelectorAll('#slots input, #slots button')){
-  field.setAttribute('aria-describedby','slotNote');
+ for(const field of row.querySelectorAll('input, .days button')){
+  field.setAttribute('aria-describedby',note.id);
   field.setAttribute('aria-invalid',String(!!issue&&(field.matches('input')?(!s.start||!s.end||s.start===s.end):!s.days.length)));
  }
 }
-function validEditor(){
- const value=editorValue();
- const error=value.scheduleEnabled&&!specialSchedule?slotIssue(value):'';
- if(error){
-  document.getElementById('slotNote').scrollIntoView({block:'nearest'});
-  return false;
+function updateSlotsNote(){
+ const slots=slotRows().map(readSlot),note=document.getElementById('slotsNote');
+ const hints=[];
+ if(slots.length>1&&!slots.some(slotIssue)){
+  const minutes=unionMinutes(slots);
+  if(minutes===weekMinutes)hints.push('Окна открывают доступ на всю неделю.');
+  else if(minutes<slots.reduce((total,s)=>total+unionMinutes([s]),0))hints.push('Пересекающиеся окна объединяются.');
+  if(slots.length===maxEditorSlots&&!editorReadOnly())hints.push('До '+maxEditorSlots+' окон в расписании.');
  }
- return true;
+ setText(note,hints.join(' '));note.hidden=!hints.length;
+}
+function updateEditorScheduleHint(row){
+ updateSlotHint(row);
+ updateSlotsNote();
+}
+function validEditor(){
+ if(specialSchedule||document.getElementById('hoursPanel').hidden)return true;
+ const invalid=slotRows().find(row=>slotIssue(readSlot(row)));
+ if(!invalid)return true;
+ updateEditorScheduleHint(invalid);
+ focusSlot(invalid);
+ return false;
 }
 async function leaveEditor(){
  if(editorSaving)return false;

@@ -116,7 +116,17 @@ import Foundation
             _ = try await bridge.perform("toggle", ["enabled": value])
             precondition(model.rules.enabled == value)
         }
-        await reject("saveTarget", ["key": "common", "window": multiple])
+        _ = try await bridge.perform("saveTarget", ["key": "common", "window": multiple])
+        precondition(model.rules.common.slots.count == 2)
+        _ = try await bridge.perform("saveTarget", ["key": key, "window": multiple])
+        precondition(model.rules.window(for: key).slots.count == 2)
+        var malformed = multiple
+        malformed["extraSlots"] = [["start": "12:00", "end": "12:00", "days": [0]]]
+        await reject("saveTarget", ["key": "common", "window": malformed])
+        var tooMany = rule
+        tooMany["extraSlots"] = (0..<8).map { ["start": "0\($0):00", "end": "0\($0):30", "days": [1]] as [String: Any] }
+        await reject("saveTarget", ["key": "common", "window": tooMany])
+        _ = try await bridge.perform("saveTarget", ["key": "common", "window": rule])
         await reject("saveTarget", ["key": "common", "window": inverted])
         model.rules.scheduleMode = .block
         model.rules.start = "22:30"; model.rules.end = "01:15"; model.rules.days = [0,5]
@@ -132,6 +142,8 @@ import Foundation
         await reject("removeTarget", ["key": key])
         await reject("saveTarget", ["key": key, "window": rule])
         await reject("saveTarget", ["key": "common", "window": old])
+        await reject("saveTarget", ["key": "common", "window": multiple])
+        await reject("saveTarget", ["key": key, "window": multiple])
         await reject("vpnGuard", ["enabled": false])
         await reject("disconnectSites")
         for host in ["YOUTUBE.com.", "*.youtube.com", "https://music.youtube.com/watch",
@@ -146,7 +158,7 @@ import Foundation
         for bad in [key, "common", "domain:a.test", "app:com.example.game"] {
             await reject("commitAddition", ["id": id, "windows": [bad: rule]])
         }
-        for bad in [empty, multiple, inverted] {
+        for bad in [empty, malformed, tooMany, inverted] {
             await reject("commitAddition", ["id": id, "windows": [newKey: bad]])
         }
         let commit: [String: Any] = ["id": id, "windows": [newKey: old]]
@@ -162,9 +174,11 @@ import Foundation
         let batch: [String: Any] = ["kind": "video", "ids": ["youtube.com", "tiktok.com", "twitch.tv", "twitch.tv"]]
         let video = try await prepare("addPreset", batch, ["domain:tiktok.com", "domain:twitch.tv"])
         await reject("commitAddition", ["id": video, "windows": [key: rule]])
-        _ = try await bridge.perform("commitAddition", ["id": video, "windows": ["domain:twitch.tv": old]])
+        _ = try await bridge.perform("commitAddition", ["id": video, "windows": ["domain:twitch.tv": multiple]])
         precondition(model.rules.schedules?["domain:tiktok.com"] == nil)
-        precondition(model.rules.window(for: "domain:twitch.tv").limitMinutes == 10)
+        precondition(model.rules.window(for: "domain:twitch.tv").limitMinutes == 25)
+        precondition(model.rules.window(for: "domain:twitch.tv").slots.count == 2)
+        await reject("saveTarget", ["key": "domain:twitch.tv", "window": old])
         precondition(model.rules.window(for: key) == before.window(for: key))
 
         let app = FoundGame(id: "sample.game", name: "Game", path: "/demo.app")

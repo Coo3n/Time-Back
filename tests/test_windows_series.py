@@ -73,6 +73,28 @@ class WindowsSeries(unittest.TestCase):
         self.assertNotIn(KEY, rules['schedules'])
         self.assertEqual(rules['domains'], ['example.org'])
 
+    def test_multiple_access_windows_shared_budget_and_lock(self):
+        self.ok('addSeries')
+        second = dict(start='22:00', end='01:30', days=[0, 6])
+        window = dict(WINDOW, extraSlots=[second])
+        self.ok('saveTarget', key='common', window=window)
+        self.ok('toggle', enabled=True)
+        r = read(self.rules)
+        for day, h, m, expected in [(0, 0, 45, False), (0, 1, 30, True), (0, 18, 30, False),
+                                   (0, 19, 0, True), (0, 22, 0, False), (1, 1, 29, False), (1, 1, 30, True)]:
+            now = MONDAY.replace(hour=h, minute=m) + timedelta(days=day)
+            self.assertEqual(blocked(r, KEY, now), expected)
+            self.assertTrue(blocked(r, KEY, now, 60))
+        self.ok('saveTarget', key=KEY, window=window)
+        self.ok('saveTarget', key='common', window=WINDOW)
+        self.assertEqual(read(self.rules)['extraSlots'], [])
+        self.assertEqual(read(self.rules)['schedules'][KEY]['extraSlots'], [second])
+        self.assertIn('error', self.api.call('saveTarget', dict(key=KEY, window=dict(window, extraSlots=[second]*8))))
+        self.ok('lock')
+        before = read(self.rules)
+        self.assertIn('error', self.api.call('saveTarget', dict(key=KEY, window=WINDOW)))
+        self.assertEqual(read(self.rules), before)
+
     def test_category_only_lock_and_quota(self):
         self.assertIn('error', self.api.call('lock'))
         self.ok('addSeries')

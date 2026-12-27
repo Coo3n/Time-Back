@@ -100,7 +100,15 @@ class API:
             if not self.known(r, key):
                 raise ValueError('Неизвестный элемент')
             if action == 'saveTarget':
-                window = validate_window(payload['window'])
+                window = validate_window(payload['window']).copy()
+                window.setdefault('extraSlots', [])
+                window.setdefault('scheduleMode', 'allow')
+                if len(window['extraSlots']) >= 8 or window['scheduleMode'] == 'block':
+                    previous = r.get('schedules', {}).get(key, r)
+                    if any(window[field] != previous.get(field, default) for field, default in
+                           (('start', None), ('end', None), ('days', None),
+                            ('extraSlots', []), ('scheduleMode', 'allow'))):
+                        raise ValueError('Можно добавить до восьми окон доступа')
                 allowed = ('start', 'end', 'days', 'scheduleEnabled', 'limitMinutes', 'backgroundAudio', 'scheduleMode', 'extraSlots')
                 window = {k: v for k, v in window.items() if k in allowed}
                 if key == 'common':

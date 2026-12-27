@@ -71,7 +71,7 @@ const assert = require('node:assert/strict');
           assert.deepEqual(await el.evaluate(geometry),before,'no shift '+selector);
           if(disabled)assert.equal(pressed.wash,false,'disabled press '+selector);
           else assert.deepEqual(pressed,{clipped:true,wash:true,still:true},'press '+selector+': '+JSON.stringify(pressed));
-          if(['.add-type-choice','.filters button.selected','.series-choice','.days button.unselected','.choice','#togglePower','#budgetSwitch','#calendarOpen'].includes(selector)){
+          if(['.add-type-choice','.filters button.selected','.series-choice','.days button.unselected','.choice','#togglePower','#budgetSwitch','#calendarOpen','#addSlot','.slot-remove'].includes(selector)){
             await shot('press'+selector.replace(/[^a-zA-Z]+/g,'-'));
           }
           await p.mouse.move(160,8);
@@ -128,6 +128,10 @@ const assert = require('node:assert/strict');
     await p.keyboard.press('Escape');
     await p.evaluate(()=>edit('domain:youtube.com','home'));
     await inspect('#editor .back','#editor input[type=time]','.days button.unselected','.days button:not(.unselected)','#budgetSwitch','.budget button:not(.selected)','.budget button.selected','#audioPanel [title]','#editor .foot button');
+    await inspect('#addSlot');
+    await p.locator('#addSlot').click();
+    await inspect('.slot-remove','#jumpToBudget');
+    await p.locator('.slot-remove').last().click();
     await p.locator('#audioPanel [title]').click();
     await p.locator('#audioPanel [title]').waitFor();
     await toastCheck('Со звуком время идёт и в фоне. Пауза или выключенный звук останавливают фоновый отсчёт.','info','audio');

@@ -56,11 +56,11 @@ struct AccessWindow: Codable, Equatable {
             list.allSatisfy { $0.valid && (!$0.days.isEmpty || (list.count == 1 && scheduleMode != .block)) }
     }
 
-    // Existing block schedules and multiple intervals remain readable. Changing
-    // just the timer must not silently replace those hours with a new schedule.
+    // The editor accepts up to eight access windows. Older exclusions and
+    // larger schedules may still be saved unchanged alongside a timer edit.
     func canReplace(_ previous: AccessWindow) -> Bool {
         guard valid else { return false }
-        if scheduleMode != .block && slots.count == 1 { return true }
+        if scheduleMode != .block && slots.count <= 8 { return true }
         return slots == previous.slots && (scheduleMode ?? .allow) == (previous.scheduleMode ?? .allow)
     }
 
