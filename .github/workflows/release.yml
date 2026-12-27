@@ -47,11 +47,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-26
+          - arch: arm64
             chip: Apple-Silicon
-          - runner: macos-15-intel
+          - arch: x86_64
             chip: Intel
-    runs-on: ${{ matrix.runner }}
+    # Xcode can target both architectures on one runner image.
+    runs-on: macos-15-intel
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v7
@@ -62,10 +63,12 @@ jobs:
           python-version: '3.13'
       - name: Build and verify disk image
         shell: bash
+        env:
+          TIMEBACK_TARGET_ARCH: ${{ matrix.arch }}
         run: |
           set -o pipefail
           bash packaging/macos/package.sh 2>&1 | tee "$RUNNER_TEMP/package.log" || {
-            tail -8 "$RUNNER_TEMP/package.log" | while IFS= read -r line; do echo "::error::$line"; done
+            tail -20 "$RUNNER_TEMP/package.log" | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           }
       - uses: actions/upload-artifact@v7
@@ -104,6 +107,15 @@ jobs:
             if (Test-Path "$env:RUNNER_TEMP/package.log") {
               Get-Content "$env:RUNNER_TEMP/package.log" -Tail 8 | ForEach-Object { Write-Output "::error::$_" }
             }
+            Write-Output "::error::$($_.Exception.Message)"
+            throw
+          }
+      - name: Verify install, shortcuts, runtime and uninstall
+        shell: pwsh
+        run: |
+          try {
+            ./tests/windows-install-smoke.ps1 -Installer ./dist/TimeBack-Windows.exe
+          } catch {
             Write-Output "::error::$($_.Exception.Message)"
             throw
           }

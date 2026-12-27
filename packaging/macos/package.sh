@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ "$(uname -s)" == Darwin ]] || { echo "A macOS runner is required." >&2; exit 1; }
-arch="$(uname -m)"
+host="$(uname -m)"
+arch="${TIMEBACK_TARGET_ARCH:-$host}"
 case "$arch" in
     arm64)   chip=Apple-Silicon ;;
     x86_64)  chip=Intel ;;
@@ -42,10 +43,27 @@ app="$stage/Time Back.app"
 resources="$app/Contents/Resources"
 runtime="$resources/python/bin/python3"
 for executable in "$app"/Contents/MacOS/{FocusWindow,TimeBackAgent,TimeBackNetwork} "$runtime"; do
-    /usr/bin/lipo -verify_arch "$arch" "$executable"
+    /usr/bin/lipo "$executable" -verify_arch "$arch"
     /usr/bin/codesign --verify --strict "$executable"
 done
-env -i PATH=/usr/bin:/bin "$runtime" -I -B native/smoke_runtime.py "$resources"
+if [[ "$host" == "$arch" ]]; then
+    env -i PATH=/usr/bin:/bin "$runtime" -I -B native/smoke_runtime.py "$resources"
+else
+    echo "Cross-build $host -> $arch. Checking runtime files without executing target code."
+    python3 -I -B - "$resources" <<'PYTHON'
+import ast
+from pathlib import Path
+import sys
+resources = Path(sys.argv[1])
+for folder in ('browser', 'mac', 'shared'):
+    for path in (resources / folder).glob('*.py'):
+        ast.parse(path.read_bytes(), filename=str(path))
+for file in ('shared/worker.py', 'shared/policy.py', 'mac/focus.py', 'browser/host.py',
+             'desktop/app.js', 'desktop/index.html', 'python/TIMEBACK-RUNTIME.json'):
+    if not (resources / file).is_file():
+        raise FileNotFoundError(file)
+PYTHON
+fi
 
 ln -s /Applications "$stage/Applications"
 cp assets/TimeBack.icns "$stage/.VolumeIcon.icns"
