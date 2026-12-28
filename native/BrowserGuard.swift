@@ -70,20 +70,22 @@ struct SiteSnapshot: Equatable {
     var enforcesDomains: Bool { !restrictions.isEmpty }
     var required: Bool { checksSeries || enforcesDomains }
 
-    private func restriction(for address: String, title: String?) -> Restriction? {
+    private func restriction(for address: String, title: String?, domainsOnly: Bool = false) -> Restriction? {
         guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               let raw = url.host() else { return nil }
         let host = raw.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         if host == "127.0.0.1", url.port == 8876, url.path == "/_timeback/blocked" { return nil }
         if let domain = SiteRules.match(host, domains: domains), let rule = restrictions[domain] { return rule }
-        guard let seriesRestriction, SeriesDetector.matches(address: address, title: title) else { return nil }
+        guard !domainsOnly, let seriesRestriction, SeriesDetector.matches(address: address, title: title) else { return nil }
         return seriesRestriction
     }
 
-    func blocks(_ address: String, title: String? = nil) -> Bool { restriction(for: address, title: title) != nil }
+    func blocks(_ address: String, title: String? = nil, domainsOnly: Bool = false) -> Bool {
+        restriction(for: address, title: title, domainsOnly: domainsOnly) != nil
+    }
 
-    func replacement(for address: String, title: String? = nil) -> String? {
-        guard let restriction = restriction(for: address, title: title) else { return nil }
+    func replacement(for address: String, title: String? = nil, domainsOnly: Bool = false) -> String? {
+        guard let restriction = restriction(for: address, title: title, domainsOnly: domainsOnly) else { return nil }
         // Never put a tab URL, domain, title, or usage counter in browser history.
         let page = "http://127.0.0.1:8876/_timeback/blocked"
         guard let next = restriction.nextOpening(after: now) else { return page }
@@ -97,7 +99,7 @@ struct BrowserEvents {
     typealias Descriptor = NSAppleEventDescriptor
     let target: Descriptor
     let safari: Bool
-    enum Issue: Error { case invalid, denied }
+    enum Issue: Error { case invalid, denied, gone }
     static func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { ($0 << 8) | UInt32($1) } }
     init(pid: pid_t, safari: Bool) {
         self.target = Descriptor(processIdentifier: pid)
@@ -125,8 +127,16 @@ struct BrowserEvents {
                                targetDescriptor: target, returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
         event.setParam(spec, forKeyword: AEKeyword(keyDirectObject))
         if let replacement { event.setParam(Descriptor(string: replacement), forKeyword: AEKeyword(keyAEData)) }
-        let reply = try event.sendEvent(options: [.waitForReply, .neverInteract], timeout: 1)
-        if let error = reply.paramDescriptor(forKeyword: AEKeyword(keyErrorNumber))?.int32Value, error != 0 { throw Issue.invalid }
+        let reply: Descriptor
+        do {
+            reply = try event.sendEvent(options: [.waitForReply, .neverInteract], timeout: 1)
+        } catch let error as NSError where error.code == errAENoSuchObject || error.code == errAEIllegalIndex {
+            throw Issue.gone
+        }
+        if let error = reply.paramDescriptor(forKeyword: AEKeyword(keyErrorNumber))?.int32Value, error != 0 {
+            if error == errAENoSuchObject || error == errAEIllegalIndex { throw Issue.gone }
+            throw Issue.invalid
+        }
         if replacement != nil { return .null() }
         guard let result = reply.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)) else { throw Issue.invalid }
         return result
@@ -144,11 +154,12 @@ struct BrowserEvents {
 
     func selectedTab() throws -> String? { try selectedPage(checkSeries: false)?.address }
 
+    private func property(_ name: String, of container: Descriptor) throws -> Descriptor {
+        try object("prop", "prop", Descriptor(typeCode: Self.code(name)), container)
+    }
+
     func selectedPage(checkSeries: Bool) throws -> (address: String, isSeries: Bool)? {
         let window = try object("cwin", "indx", Descriptor(int32: 1))
-        func property(_ name: String, of container: Descriptor) throws -> Descriptor {
-            try object("prop", "prop", Descriptor(typeCode: Self.code(name)), container)
-        }
         guard try !request(property("pmnd", of: window)).booleanValue,
               try request(property("pvis", of: window)).booleanValue else { return nil }
         let selected = try property(safari ? "cTab" : "acTa", of: window)
@@ -160,8 +171,29 @@ struct BrowserEvents {
         return (address, SeriesDetector.matches(address: address, title: title))
     }
 
+    // One URL read on an allowed page. Only a blocked match needs another
+    // check of visibility and the selected URL before replacing it.
+    func enforceSelectedDomain(_ policy: SiteSnapshot, stillActive: () -> Bool, previous: SiteSnapshot?,
+                               onAttempt: () -> Void) throws {
+        guard policy.enforcesDomains, stillActive() else { return }
+        let window = try object("cwin", "indx", Descriptor(int32: 1))
+        let tab = try property(safari ? "cTab" : "acTa", of: window)
+        let location = try property(safari ? "pURL" : "URL ", of: tab)
+        guard let address = try request(location).stringValue,
+              let destination = policy.replacement(for: address, domainsOnly: true),
+              try selectedTab() == address, stillActive() else { return }
+        _ = try request(location, replacement: destination)
+        if previous?.blocks(address, domainsOnly: true) == true { onAttempt() }
+    }
+
     func enforce(_ policy: SiteSnapshot, stillActive: () -> Bool, previous: SiteSnapshot? = nil,
                  onAttempt: (() -> Void)? = nil) throws {
+        if let onAttempt {
+            // Some Chromium derivatives expose only indexed tabs. The normal
+            // sweep is still required if the active-tab accessor fails.
+            try? enforceSelectedDomain(policy, stillActive: stillActive, previous: previous, onAttempt: onAttempt)
+        }
+        guard stillActive() else { return }
         var ordinal = Self.code("all ")
         guard let all = Descriptor(descriptorType: typeAbsoluteOrdinal, bytes: &ordinal, length: 4) else { throw Issue.invalid }
         let windows = try object("cwin", "indx", all)
@@ -171,7 +203,9 @@ struct BrowserEvents {
             guard stillActive() else { return }
             guard let id = ids.atIndex(n+1) else { throw Issue.invalid }
             let window = try object("cwin", "ID  ", id)
-            let values = try request(urls(window, all))
+            let values: Descriptor
+            do { values = try request(urls(window, all)) }
+            catch Issue.gone { continue }
             guard values.descriptorType == typeAEList else { throw Issue.invalid }
             // Titles are only requested while a category rule is blocking.
             let titlesList = policy.checksSeries ? try? request(titles(window, all)) : nil
@@ -195,8 +229,10 @@ struct BrowserEvents {
                     let currentTitle = try? request(titles(window, position)).stringValue
                     guard policy.replacement(for: url, title: currentTitle) == destination else { continue }
                 }
-                guard try request(location).stringValue == url, stillActive() else { continue }
-                _ = try request(location, replacement: destination)
+                do {
+                    guard try request(location).stringValue == url, stillActive() else { continue }
+                    _ = try request(location, replacement: destination)
+                } catch Issue.gone { continue }
                 if selected == url, previous?.blocks(url, title: title) == true {
                     onAttempt?()
                     selected = nil
@@ -219,6 +255,7 @@ final class BrowserGuard {
     private var inflight = Set<pid_t>()
     private var results = [pid_t: String]()
     private var started = [pid_t: Date]()
+    private var checkingSelection = false
     private let lock = NSLock()
     var onAttempt: ((Date) -> Void)?
     private var current: SiteSnapshot?
@@ -227,14 +264,47 @@ final class BrowserGuard {
         return current == policy
     }
 
+    static func policy(rules: Rules?, used: [String: Double], now: Date) -> SiteSnapshot? {
+        guard let rules, rules.enabled, !rules.paused(at: now),
+              rules.vpnGuard == true || rules.series == true else { return nil }
+        let snapshot = SiteSnapshot(rules: rules, used: used, now: now, checkDomains: rules.vpnGuard == true)
+        return snapshot.required ? snapshot : nil
+    }
+
+    private func attempted(in app: NSRunningApplication, policy: SiteSnapshot) {
+        let date = Date()
+        DispatchQueue.main.async {
+            if app.isActive && !app.isHidden && self.matches(policy) { self.onAttempt?(date) }
+        }
+    }
+
+    // Between the agent's regular ticks, read only the foreground URL. No
+    // prompts, tab enumeration or queued checks when the browser is busy.
+    private func scheduleSelectionChecks(_ app: NSRunningApplication, safari: Bool, policy: SiteSnapshot,
+                                         previous: SiteSnapshot?, now: Date) {
+        let pid = app.processIdentifier
+        for delay in [0.33, 0.66] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, !self.checkingSelection, !self.inflight.contains(pid),
+                      self.results[pid] == "ok", self.matches(policy),
+                      app.isActive, !app.isHidden, !app.isTerminated else { return }
+                self.checkingSelection = true
+                DispatchQueue.global(qos: .userInitiated).async {
+                    defer { DispatchQueue.main.async { self.checkingSelection = false } }
+                    let events = BrowserEvents(pid: pid, safari: safari)
+                    try? events.enforceSelectedDomain(policy, stillActive: {
+                        self.matches(policy) && (0..<1).contains(Date().timeIntervalSince(now))
+                    }, previous: previous) { self.attempted(in: app, policy: policy) }
+                }
+            }
+        }
+    }
+
     // Called from the agent main loop. Consent and Apple event waits never stall app enforcement.
     func update(rules: Rules?, used: [String: Double], now: Date, apps: [NSRunningApplication]) -> [String: String] {
-        let policy = rules.flatMap { rules in
-            rules.enabled && (rules.vpnGuard == true || rules.series == true)
-                ? SiteSnapshot(rules: rules, used: used, now: now, checkDomains: rules.vpnGuard == true) : nil
-        }
+        let policy = Self.policy(rules: rules, used: used, now: now)
         lock.lock(); let previous = current; current = policy; lock.unlock()
-        guard let policy, policy.required else { results.removeAll(); started.removeAll(); return [:] }
+        guard let policy else { results.removeAll(); started.removeAll(); return [:] }
         let pids = Set(apps.map(\.processIdentifier))
         results = results.filter { pids.contains($0.key) }
         started = started.filter { pids.contains($0.key) }
@@ -248,22 +318,22 @@ final class BrowserGuard {
                 inflight.insert(pid)
                 started[pid] = now
                 let visible = app.isActive && !app.isHidden
-                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let safari = id.hasPrefix("com.apple.Safari")
+                if visible && policy.enforcesDomains {
+                    scheduleSelectionChecks(app, safari: safari, policy: policy, previous: previous, now: now)
+                }
+                DispatchQueue.global(qos: visible ? .userInitiated : .utility).async { [weak self] in
                     guard let self else { return }
-                    let events = BrowserEvents(pid: pid, safari: id.hasPrefix("com.apple.Safari"))
+                    let events = BrowserEvents(pid: pid, safari: safari)
                     let result: String
                     do {
                         try events.authorize()
-                        let attempted = {
-                            let date = Date()
-                            DispatchQueue.main.async {
-                                if app.isActive && !app.isHidden && self.matches(policy) { self.onAttempt?(date) }
-                            }
-                        }
+                        let attempted = { self.attempted(in: app, policy: policy) }
                         try events.enforce(policy, stillActive: { self.matches(policy) },
                                            previous: previous, onAttempt: visible ? attempted : nil)
                         result = "ok"
-                    } catch BrowserEvents.Issue.denied { result = "denied" }
+                    } catch BrowserEvents.Issue.gone { result = "ok" }
+                      catch BrowserEvents.Issue.denied { result = "denied" }
                       catch { result = "failed" }
                     DispatchQueue.main.async {
                         self.inflight.remove(pid)

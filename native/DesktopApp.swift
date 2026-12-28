@@ -202,6 +202,9 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
         case "state":
             var systemSites = await Task.detached { SystemProxy.status() }.value
             let network = NetworkService.status()
+            // A tunnel interface alone says nothing about a failure to
+            // register the service, an idle filter, or pending consent.
+            if !NetworkUpgrade.canAssessTunnel(network) { systemSites["tunnelOverride"] = false }
             systemSites["network"] = network
             systemSites["browserStatus"] = focus.browserStatus
             systemSites["countdowns"] = focus.countdowns

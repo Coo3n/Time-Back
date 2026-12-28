@@ -215,21 +215,30 @@ function setTargetName(node,name,type){
  text.textContent=name;kind.className='target-kind';kind.textContent=type;
  node.append(text,kind);
 }
+function siteRulesActive(){
+ const r=state.rules;
+ return !!(r?.enabled&&r.domains.length&&(r.pauseUntil||0)<=Date.now()/1000);
+}
+function siteTabs(){
+ if(!state.rules.vpnGuard)return {status:'Выкл.'};
+ if(!siteRulesActive())return {status:'Ожидает'};
+ if(state.backgroundStarting)return {status:'Запуск…'};
+ if(!state.backgroundReady)return {status:'Нет связи',problem:'Нет связи со службой'};
+ // BrowserGuard has no results outside a restriction or with no browsers open.
+ const results=Object.values(state.systemSites?.browserStatus||{});
+ if(!results.length)return {status:'Ожидает'};
+ if(results.includes('unprotected'))return {status:'Ошибка',problem:'Не удалось защитить браузер'};
+ if(results.some(v=>v!=='ok'&&v!=='checking'))return {status:'Нет доступа',problem:'Проверь доступ к браузерам'};
+ if(results.includes('checking'))return {status:'Проверяем…',pending:true};
+ return {status:'Есть доступ',checked:true};
+}
 function siteEnforcementIssue(){
- if(!state.rules.domains.length)return '';
- const guard=state.rules.vpnGuard&&state.backgroundReady&&state.systemSites?.browserStatus;
- if(guard){
-  const results=Object.values(guard);
-  if(results.includes('unprotected'))return 'Не удалось защитить браузер';
-  if(results.some(v=>['failed','denied','unsupported','waiting'].includes(v)))return 'Проверь доступ к браузерам';
-  if(results.includes('checking'))return 'Проверяю доступ к вкладкам';
-  if(results.includes('ok')&&!siteConnectionReady())return 'Защищены только проверенные браузеры';
- }
- if(state.systemSites?.tunnelOverride)return 'VPN обходит блокировку сайтов';
- if(state.systemSites?.conflict)return 'Другой прокси обходит блокировку сайтов';
- if(!state.systemSites?.connected)return 'Блокировка сайтов не подключена';
- if(!state.backgroundReady||!state.proxyReady)return 'Нет связи с блокировкой сайтов';
- return '';
+ if(!siteRulesActive())return '';
+ const tabs=siteTabs(),filter=siteFilter();
+ if(tabs.problem)return tabs.problem;
+ if(tabs.pending)return 'Проверяю доступ к вкладкам';
+ if(tabs.checked&&!filter.ready)return 'Проверяются только вкладки';
+ return filter.problem||'';
 }
 // BrowserGuard uses localized app names. The activity counter and extension use browser ids.
 function seriesBrowserId(name){
@@ -265,7 +274,7 @@ function statusFor(key){
  if(state.backgroundStarting)return 'Запуск…';
  if(!state.backgroundReady||s.limitMinutes&&!counterReady())return 'Нет связи';
  if(key===seriesKey){const issue=seriesIssue();if(issue)return issue}
- if(!s.limitMinutes&&site&&siteEnforcementIssue())return siteEnforcementIssue();
+ if(!s.limitMinutes&&site){const issue=siteEnforcementIssue();if(issue)return issue}
  const left=state.systemSites?.countdowns?.[key];
  if(left>0)return 'До закрытия '+formatRemaining(left);
  if(!scheduleAllows(s))return 'Блокировка по расписанию';
@@ -1251,7 +1260,7 @@ function showSettings(){
  sites.dataset.connection='summary';
  const counters=settingsRow(group,'clock','Счётчики браузеров',null,'',()=>showCounters(showSettings));
  counters.dataset.connection='counters';
- const guard=mac?settingsRow(group,'lock','Защита от VPN',null,'',guardSettings):null;
+ const guard=mac?settingsRow(group,'lock','Защита от VPN',null,'',()=>guardSettings()):null;
  if(guard)guard.dataset.connection='guard';
  const service=settingsPart(p,'service-status','','div');
  const health=settingsPart(service,'service-line','','span');
@@ -1269,7 +1278,7 @@ function showSettings(){
   if(p.isConnected&&!state.backgroundReady)toast('Запускаю службу…');
  });
  p.sync=()=>{
-  setText(sites.querySelector('.connection-state'),siteConnectionText());
+  setText(sites.querySelector('.connection-state'),siteSummary());
   const u=state.usage||{},access=mac?u.tabAccess||{}:{};
   const linked=mac?u.browsers?.length:u.browsers?.some(id=>id==='chrome'||id==='edge');
   const denied=mac&&Object.entries(access).some(([id,status])=>['denied','unavailable'].includes(status)&&!u.browsers?.includes(id));
@@ -1293,9 +1302,9 @@ function guardDetail(){
  const labels={ok:'защищён',checking:'проверка',waiting:'нужно разрешение',denied:'нет доступа',unsupported:'скрыт',failed:'ошибка проверки',unprotected:'не защищён'};
  return Object.entries(state.systemSites?.browserStatus||{}).map(([name,value])=>name+' — '+(labels[value]||value)).join('\n');
 }
-function guardSettings(){
+function guardSettings(back=showSettings){
  if(state.platform!=='mac')return;
- const p=preferences('Защита от VPN','guard-page',showSettings);
+ const p=preferences('Защита от VPN','guard-page',back);
  const group=settingsPart(p,'connection-group','','div');
  const row=settingsRow(group,'lock','Проверять вкладки',null,null);
  const toggle=button('','switch');
@@ -1387,76 +1396,100 @@ function showCounters(back,series=false){
  };
  p.sync();
 }
-function siteNetwork(){return state.platform!=='windows'?state.systemSites?.network:null}
-function siteConnectionText(filter=false){
- const sites=state.systemSites||{},network=siteNetwork();
- if(network?.requiresApproval)return 'Нужен доступ';
- if(network?.error||sites.message)return 'Ошибка сети';
- if(state.platform!=='windows'&&sites.tunnelOverride)return 'Мешает VPN';
- if(sites.conflict)return 'Другой прокси';
- if(network?.requested&&network.running===false)return 'Нет связи';
- if(sites.connected)return state.backgroundReady&&state.proxyReady?(filter?'Подключён':'Подключена'):'Нет связи';
- if(sites.partial)return 'Частично';
- return filter?'Не подключён':'Не подключена';
+// Use the same evidence for the home warning, settings summary and available action.
+function siteFilter(){
+ const s=state.systemSites||{},n=state.platform==='windows'?null:s.network;
+ const retry={action:'connectSites',label:'Повторить подключение'};
+ const offline={status:'Нет связи',problem:'Нет связи с блокировкой сайтов'};
+ if(state.backgroundStarting||n?.starting)return {status:'Запуск…',problem:'Подключение фильтра…'};
+ if(n?.requiresApproval)return {status:'Нужен доступ',problem:'Разреши сетевую службу в macOS',note:'Разреши фоновую работу Time Back.',action:'approveNetwork',label:'Открыть настройки macOS'};
+ if(!state.backgroundReady||!state.proxyReady)return {...offline,action:'restartService',label:'Перезапустить службу'};
+ if(s.conflict&&!s.connected)return {status:'Другой прокси',problem:'Другой прокси мешает фильтру',note:'Time Back не заменяет настройки других приложений.'};
+ if(n?.error||s.message)return {status:'Ошибка',problem:'Ошибка сетевого фильтра',note:n?.error||s.message,...retry};
+ if(n?.requested&&(n.running===false||n.proxyReady===false||n.enabled===false))return {...offline,...retry};
+ // A tunnel alone says nothing about a filter that hasn't been requested yet.
+ if(siteRulesActive()&&s.tunnelOverride&&n?.requested&&n.running&&n.enabled&&n.proxyReady)
+  return {status:'Недоступен',problem:'VPN обходит сетевой фильтр',note:'VPN направляет трафик в обход фильтра.'};
+ if(s.connected)return {status:'Подключён',ready:true,toggle:!!s.canDisconnect};
+ if(s.partial)return {status:'Частично',problem:'Фильтр подключён не везде',...retry};
+ if(n?.requested)return {...offline,...retry};
+ return {status:'Отключён',problem:'Блокировка сайтов не подключена',toggle:true};
 }
-function siteConnectionNote(){
- const sites=state.systemSites||{},network=siteNetwork();
- if(network?.requiresApproval)return 'Разреши фоновую работу Time Back в macOS.';
- if(network?.error||sites.message)return network?.error||sites.message;
- if(state.platform==='mac'&&sites.tunnelOverride)return state.rules.vpnGuard?'VPN обходит фильтр. Проверяем вкладки.':'Включи «Защиту от VPN» в настройках.';
- if(sites.conflict)return 'Уже есть другой прокси. Его настройки сохранятся.';
- if(!state.backgroundReady||!state.proxyReady)return 'Проверь службу в настройках Time Back.';
- if(network?.requested&&network.running===false)return 'Служба не запущена. Проверь разрешения macOS.';
- if(sites.connected)return 'Фильтр работает, пока включены ограничения.';
- return state.platform==='mac'?'Включится вместе с ограничениями сайтов.':'Фильтр использует системный прокси Windows.';
+function siteSummary(){
+ if(!state.rules.enabled)return 'Выкл.';
+ if(!state.rules.domains.length)return state.rules.series?'Сериалы':'Нет сайтов';
+ if(!siteRulesActive())return 'На паузе';
+ const filter=siteFilter(),tabs=siteTabs();
+ if(tabs.problem)return tabs.status;
+ if(filter.ready)return 'Подключена';
+ if(tabs.checked)return 'Только вкладки';
+ return filter.status==='Отключён'?'Не подключена':filter.status;
 }
-function siteConnectionReady(){
- const s=state.systemSites,n=siteNetwork();
- return !!(s?.connected&&state.backgroundReady&&state.proxyReady&&!n?.error&&!n?.requiresApproval&&!(n?.requested&&n.running===false)&&!s.conflict&&!s.message&&(state.platform==='windows'||!s.tunnelOverride));
-}
-function siteConnectLabel(){return siteNetwork()?.requiresApproval?'Разрешить в macOS':siteConnectionReady()?'Подключено':state.systemSites?.connected?'Восстановить подключение':'Подключить'}
 function showBrowserSettings(back){
  const origin=typeof back==='function'?back:()=>{};
  const p=preferences('Блокировка сайтов','sites-page',origin);
  const group=settingsPart(p,'connection-group','','div');
  const row=settingsRow(group,'browser','Сетевой фильтр',null);
  row.dataset.connection='system';
+ const toggle=button('','switch');toggle.dataset.connection='toggle';
+ toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','Сетевой фильтр');row.append(toggle);
+ const tabs=state.platform==='mac'?settingsRow(group,'lock','Проверка вкладок',null,'',()=>guardSettings(()=>showBrowserSettings(origin))):null;
+ if(tabs)tabs.dataset.connection='tabs';
  const note=settingsPart(p,'settings-note','','div');note.dataset.connection='note';
- const connect=button('Подключить','primary wide');connect.dataset.connection='connect';p.append(connect);
- const targets=button('Настроить сайты','secondary wide',()=>{
+ const connect=button('','primary wide');connect.dataset.connection='connect';p.append(connect);
+ const actions=settingsPart(p,'site-actions','','div');
+ const targets=button('Настроить сайты','site-edit',()=>{
   p.remove();document.getElementById('searchInput').value='';
   setFilter(document.querySelector('[data-filter=site]'));show('list');
- });p.append(targets);
- const advanced=settingsPart(p,'site-advanced','','details');settingsPart(advanced,'','Дополнительно','summary');
- advanced.append(button('Счётчики браузеров','header-link',()=>showCounters(()=>showBrowserSettings(origin))));
- const restore=button('Отключить блокировку сайтов','text-action network-restore');
- advanced.append(restore);
- const locked=settingsPart(advanced,'settings-note locked-note','Отключить можно после перезагрузки.');
- settingsAction(p,connect,async()=>{
-  restore.disabled=true;
-  const needsApproval=siteNetwork()?.requiresApproval;
-  if(!needsApproval)setText(connect,'Подключаю…');
-  await nativeCall(needsApproval?'approveNetwork':'connectSites');await refresh();
  });
- settingsAction(p,restore,async()=>{
-  if(state.locked)return;
-  connect.disabled=true;
+ const restore=button('Отключить фильтр','text-action network-restore');
+ actions.append(targets,restore);
+ const locked=settingsPart(p,'settings-note locked-note','Отключить можно после перезагрузки.');
+ async function disconnect(){
+  if(state.locked||!state.systemSites?.canDisconnect)return;
+  p.sync();
   const result=await nativeCall('disconnectSites');await refresh();
   if(p.isConnected)toast(result.remaining>0?'Другие приложения изменили часть настроек':'Прежние настройки восстановлены',result.remaining>0?'info':'success');
+ }
+ settingsAction(p,restore,disconnect);
+ settingsAction(p,toggle,async()=>{
+  const filter=siteFilter();
+  if(!filter.toggle)return;
+  if(filter.ready)return disconnect();
+  p.sync();
+  await nativeCall('connectSites');await refresh();
  });
+ settingsAction(p,connect,async()=>{
+  const {action}=siteFilter();
+  if(!action)return;
+  p.sync();
+  if(action!=='approveNetwork')setText(connect,action==='restartService'?'Перезапускаю…':'Подключаю…');
+  await nativeCall(action);await refresh();
+ });
+ function status(row,value){
+  const label=row.querySelector('.connection-state');
+  label.hidden=!!value.toggle;
+  setText(label,value.status);
+  label.dataset.state=value.problem&&siteRulesActive()&&value.status!=='Запуск…'?'warning':'';
+ }
  p.sync=()=>{
-  const ready=siteConnectionReady(),busy=!!(connect.dataset.busy||restore.dataset.busy);
-  setText(row.querySelector('.connection-state'),siteConnectionText(true));
-  settingsMessage(note,siteConnectionNote(),'Причина ошибки');
-  if(ready&&note.parentNode!==advanced)advanced.querySelector('summary').after(note);
-  if(!ready&&note.parentNode!==p)p.insertBefore(note,connect);
-  connect.hidden=ready;
+  const filter=siteFilter(),busy=!!(connect.dataset.busy||restore.dataset.busy||toggle.dataset.busy);
+  status(row,filter);
+  toggle.hidden=!filter.toggle;
+  toggle.disabled=busy||!!(state.locked&&filter.ready);
+  setSwitch(toggle,!!filter.ready);
+  toggle.title=state.locked&&filter.ready?'Закреплено до перезагрузки':'';
+  if(tabs)status(tabs,siteTabs());
+  settingsMessage(note,filter.note,'Причина ошибки');note.hidden=!filter.note;
+  connect.hidden=!filter.action&&!connect.dataset.busy;
   connect.disabled=busy;
-  if(!connect.dataset.busy)setText(connect,siteConnectLabel());
-  targets.classList.toggle('primary',ready);targets.classList.toggle('secondary',!ready);
-  restore.hidden=!state.systemSites?.canDisconnect;
+  if(!connect.dataset.busy)setText(connect,filter.label||'');
+  targets.classList.toggle('header-link',!connect.hidden);
+  targets.classList.toggle('primary',connect.hidden);targets.classList.toggle('wide',connect.hidden);
+  const canRestore=state.systemSites?.canDisconnect&&!filter.ready;
+  restore.hidden=!canRestore||!!state.locked;
   restore.disabled=!!state.locked||busy;
-  locked.hidden=!state.locked||restore.hidden;
+  locked.hidden=!state.locked||!canRestore;
  };
  p.sync();
 }

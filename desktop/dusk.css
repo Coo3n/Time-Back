@@ -99,7 +99,7 @@ body.native .chrome button:enabled:hover{box-shadow:inset 0 0 0 3px #0003}
 .filters,.slot,.time-row,.track{background:var(--panel)}
 .track span{background:var(--blue)}
 #list .filters button,.slot .time-row,.slot-note:not([hidden]),.common-summary,.presets-intro,.preset-copy>span,
-.device .overlay p,.site-advanced,.install-steps,.text-action,.add-type-choice small,#siteLimitNotice,.connection-row>svg,
+.device .overlay p,.install-steps,.text-action,.add-type-choice small,#siteLimitNotice,.connection-row>svg,
 .row-remove,.search svg,.target-row .remaining small{color:var(--muted)}
 .device .slot-note,.device .connection-state,.device .add-type-choice small{font-size:12px}
 .device .target-row .remaining{color:var(--ink)!important}

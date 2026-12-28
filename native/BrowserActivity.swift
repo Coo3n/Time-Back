@@ -158,7 +158,8 @@ final class BrowserActivity {
                     (rules?.window(for:target).limitMinutes ?? 0) > 0 ? target : nil
                 }
                 status = address == nil ? "inactive" : "ok"
-            } catch BrowserEvents.Issue.denied { status = "denied"; key = nil; series = false }
+            } catch BrowserEvents.Issue.gone { status = "inactive"; key = nil; series = false }
+              catch BrowserEvents.Issue.denied { status = "denied"; key = nil; series = false }
               catch { status = "unavailable"; key = nil; series = false }
             DispatchQueue.main.async {
                 self.inflight.remove(pid)

@@ -34,7 +34,6 @@
 .preferences .guard-detail {white-space:pre-line}
 .preferences .wide {margin:12px 0 0;font-size:13px;min-height:42px;border-radius:var(--control-radius)}
 .preferences>.header-link {margin-top:8px}
-.preferences .site-advanced {margin-top:9px}
 .preferences summary,.confirm-sheet summary {
   display:flex;align-items:center;gap:8px;list-style:none;
   font-size:13px;line-height:18px;padding:8px 6px
@@ -45,9 +44,6 @@
   transform:rotate(45deg);margin-right:1px
 }
 .preferences details[open]>summary::before,.confirm-sheet details[open]>summary::before {transform:rotate(135deg);margin-bottom:3px}
-.preferences .site-advanced[open] {display:block}
-.preferences .site-advanced button {margin:4px 0 0;padding:8px 6px;display:block;font-size:13px}
-.preferences .site-advanced .network-restore {color:var(--danger);min-height:34px}
 .preferences .install-steps {
   list-style:none;counter-reset:step;font-size:13px;line-height:1.5;
   background:var(--panel);border-radius:14px;padding:13px;margin:0
@@ -100,3 +96,22 @@
 .device .preferences .connection-row[data-counter] small {margin-top:1px}
 .device .preferences .install-steps {padding:10px 12px;line-height:18px}
 .device .preferences .install-steps li+li {margin-top:8px}
+
+/* Site checks share one status column. Keep the switch on the outer edge. */
+.device .sites-page .head .header-link {padding-inline:11px;margin-right:-4px}
+.sites-page .connection-row {min-height:46px;padding-block:7px;gap:8px}
+.sites-page .connection-row+.connection-row::before {left:36px}
+.sites-page .connection-row:has(+.connection-row) .connection-state {margin-right:23px}
+.sites-page .switch {width:36px;height:24px}
+.sites-page .switch::before {width:18px;height:18px}
+.sites-page .connection-state {max-width:106px;text-wrap:balance}
+.sites-page .connection-state[data-state=warning] {color:#ffd198}
+.device .sites-page .settings-note {text-wrap:pretty;line-height:18px}
+.device .sites-page .more-info summary {padding-inline:12px;margin-left:-5px}
+.device .preferences.sites-page .wide {min-height:40px;margin-top:14px}
+.sites-page .site-actions {display:flex;flex-wrap:wrap;justify-content:center;column-gap:12px}
+.sites-page .site-actions :is(.header-link,.network-restore) {
+  margin-top:10px;padding:8px 14px;min-height:36px;font-size:13px;line-height:18px
+}
+.sites-page .network-restore {color:var(--danger);--press:var(--danger)}
+.device .sites-page .locked-note {text-align:center;margin-top:6px}

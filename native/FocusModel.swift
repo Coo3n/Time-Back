@@ -168,7 +168,13 @@ final class Focus: ObservableObject {
         registering = true
         registrationError = nil
         Task { @MainActor in
-            defer { registering = false; tick() }
+            defer {
+                registering = false
+                tick()
+                if backgroundReady && proxyReady {
+                    Task { await NetworkService.resumeIfRequested(hasDomains: rules.enabled && !rules.domains.isEmpty) }
+                }
+            }
             do {
                 let legacy = SMAppService.agent(plistName: "local.focuswindow.agent.plist")
                 if legacy.status == .enabled || legacy.status == .requiresApproval { try? await legacy.unregister() }
