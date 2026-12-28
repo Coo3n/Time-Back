@@ -21,7 +21,7 @@ import Foundation
         }
         let before = date(21,12,55)
         precondition(r.secondsToClose(key, at: before, used: 0, active: false) == 300)
-        precondition(r.secondsToClose(key, at: date(21,12,29,59), used: 0, active: true) == nil)
+        precondition(r.secondsToClose(key, at: date(21,12,29,57), used: 0, active: true) == nil)
         precondition(r.secondsToClose(key, at: date(21,12,30), used: 0, active: false) == 1800)
         precondition(r.secondsToClose(key, at: date(21,12,45), used: 0, active: true) == 900)
         precondition(r.secondsToClose(key, at: date(21,12,59,17), used: 0, active: false) == 43)
@@ -35,10 +35,10 @@ import Foundation
         let site = "domain:youtube.com"
         let names = [key:"Discord", site:"youtube.com", Rules.seriesKey:"Сериалы"]
         var presentation = WarningStages()
-        for seconds in stride(from: 1800, through: 1, by: -1) {
+        for seconds in stride(from: 1802, through: 1, by: -1) {
             let time = date(21,13,0).addingTimeInterval(-Double(seconds))
             var left = [site:seconds, Rules.seriesKey:seconds]
-            if seconds <= 45 { left[key] = seconds + 255 }
+            if seconds <= 46 { left[key] = seconds + 255 }
             let groups = presentation.visible(left, names: names, now: time)
             let preview = [1800,900,300].contains { $0 - seconds >= 0 && $0 - seconds < 10 }
             if seconds <= 60 || preview {

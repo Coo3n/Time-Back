@@ -13,16 +13,39 @@ import Foundation
                                   used: usage?.secondsForDay(now) ?? [:], usage: usage)
         }
         // No browser integration or running app required for scheduled sites.
-        precondition(sample(1801).remaining.isEmpty)
+        precondition(sample(1803).remaining.isEmpty)
         var stages = WarningStages()
         var triggers = [Int]()
-        for left in (0...1800).reversed() {
+        for left in (0...1802).reversed() {
             let snapshot = sample(left)
             if left == 0 { precondition(snapshot.remaining.isEmpty) }
             else { precondition(snapshot.remaining == [website: left, series: left]) }
             if !stages.advance(snapshot.remaining).isEmpty { triggers.append(left) }
         }
         precondition(triggers == [1800, 900, 300, 60])
+        // A short window must not announce itself as soon as it opens.
+        for minutes in [1, 2, 3, 5, 7, 15, 30] {
+            var brief = rules
+            brief.days = [1]
+            brief.start = String(format: "00:%02d", 30 - minutes)
+            var seen = WarningStages()
+            var fired = [Int]()
+            for left in (0...(minutes * 60 + 1)).reversed() {
+                let time = close.addingTimeInterval(-Double(left))
+                let targets = WarningTargets(rules: brief, now: time, running: [:], used: [:], usage: nil)
+                if !seen.advance(targets.remaining).isEmpty { fired.append(left) }
+            }
+            precondition(fired == [1800, 900, 300].filter { $0 < minutes * 60 } + [60])
+        }
+        var wake = WarningStages()
+        for (left, fire) in [(1500,false),(700,false),(301,false),(299,true),(301,false),(300,false),(40,true)] {
+            precondition(!wake.advance([website: left]).isEmpty == fire)
+        }
+        var resume = WarningStages()
+        _ = resume.visible([series: 901], names: [:], now: close.addingTimeInterval(-600))
+        precondition(resume.visible([series: 900], names: [:], now: close).isEmpty)
+        var late = WarningStages()
+        precondition(late.visible([series: 27], names: [:], now: close).first?.seconds == 27)
         let running = [app: "Example"]
         precondition(sample(900, running: running).remaining[app] == 900)
         precondition(sample(900, running: running).appCountdowns.isEmpty)

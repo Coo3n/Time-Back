@@ -6,7 +6,9 @@ from pathlib import PureWindowsPath
 from shared.policy import allowed_by_schedule, effective
 from windows.core import SERIES_KEY
 
-STAGES = (60, 300, 900, 1800)
+PREVIEWS = (300, 900, 1800)
+GRACE = 2  # Allow up to two missed one-second samples.
+LOOKAHEAD = PREVIEWS[-1] + GRACE
 
 
 def countdowns(rules, usage, now):
@@ -14,7 +16,7 @@ def countdowns(rules, usage, now):
         return {}
     stamp = now.timestamp()
     start = max(stamp, rules.get('pauseUntil') or 0)
-    horizon = stamp + STAGES[-1]
+    horizon = stamp + LOOKAHEAD
     if start > horizon:
         return {}
     midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -28,7 +30,7 @@ def countdowns(rules, usage, now):
     # Check the combined slots once per schedule, even for hundreds of sites.
     current = datetime.fromtimestamp(start)
     offset = current.hour * 60 + current.minute
-    dst_jump = datetime.fromtimestamp(horizon) != now + timedelta(seconds=STAGES[-1])
+    dst_jump = datetime.fromtimestamp(horizon) != now + timedelta(seconds=LOOKAHEAD)
     first_minute = int(start // 60) * 60
     for key in keys:
         setting = effective(rules, key)
@@ -41,7 +43,7 @@ def countdowns(rules, usage, now):
                 # Usually we can skip straight to a slot boundary. A DST jump
                 # may cross one without visiting its wall time.
                 if dst_jump:
-                    offsets = range(1, STAGES[-1] // 60 + 1)
+                    offsets = range(1, ceil(LOOKAHEAD / 60) + 1)
                 else:
                     boundary = 'start' if setting['scheduleMode'] == 'block' else 'end'
                     offsets = set()
@@ -87,21 +89,30 @@ def label(keys):
 
 class WarningStages:
     def __init__(self):
-        self.seen = {}
+        self.closest = {}
         self.until = {}
+        self.updated = None
 
     def update(self, remaining, now):
-        for key in self.seen.keys() - remaining.keys():
-            self.seen.pop(key)
+        recent = self.updated is not None and 0 <= now - self.updated <= GRACE + 1.5
+        self.updated = now
+        for key in self.closest.keys() - remaining.keys():
+            self.closest.pop(key)
             self.until.pop(key, None)
         for key, left in remaining.items():
-            stage = next(t for t in STAGES if left <= t)
-            if stage < self.seen.get(key, STAGES[-1] + 1):
-                self.seen[key] = stage
-                self.until[key] = now + 10 if left > 60 else now
+            previous = self.closest.get(key, left)
+            # A real extension rearms the marks. Small quota oscillations
+            # keep the lowest sample so the same preview cannot fire twice.
+            extended = left > previous + GRACE
+            self.closest[key] = left if extended else min(previous, left)
+            if (not recent or extended or previous - left > GRACE + 1
+                    or not 60 < left <= PREVIEWS[-1]):
+                self.until.pop(key, None)
+            elif any(left <= threshold < previous for threshold in PREVIEWS):
+                self.until[key] = now + 10
         # A later reminder must never hide an already running last minute.
-        timer = min((left for left in remaining.values() if left <= 60), default=None)
+        timer = min((left for left in remaining.values() if 0 < left <= 60), default=None)
         preview = min((left for key, left in remaining.items()
-                       if left > 60 and self.until[key] > now), default=None)
+                       if self.until.get(key, now) > now), default=None)
         return [(label([k for k, left in remaining.items() if left == seconds]), seconds)
                 for seconds in (timer, preview) if seconds is not None]

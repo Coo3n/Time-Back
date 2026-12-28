@@ -6,21 +6,21 @@ extension Rules {
         guard enabled, !closed(at: now, target: key, usedSeconds: used) else { return nil }
         let setting = window(for: key)
         let calendar = Calendar.autoupdatingCurrent
-        let horizon = now.addingTimeInterval(TimeInterval(WarningStages.lead))
+        let horizon = now.addingTimeInterval(TimeInterval(WarningStages.horizon))
         var candidates = [Date]()
         if let pauseUntil, paused(at: now) { candidates.append(Date(timeIntervalSince1970: pauseUntil)) }
         if setting.scheduleEnabled != false, let minute = calendar.dateInterval(of: .minute, for: now) {
             let zone = calendar.timeZone
             if zone.secondsFromGMT(for: now) != zone.secondsFromGMT(for: horizon) {
                 // A daylight-saving jump can cross a boundary without visiting its wall time.
-                for i in 0..<(WarningStages.lead / 60) { candidates.append(minute.end.addingTimeInterval(Double(i * 60))) }
+                for i in 0..<(WarningStages.minutesAhead) { candidates.append(minute.end.addingTimeInterval(Double(i * 60))) }
             } else {
                 let current = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
                 for slot in setting.slots {
                     let clock = setting.scheduleMode == .block ? slot.start : slot.end
                     guard let hour = Int(clock.prefix(2)), let min = Int(clock.suffix(2)) else { continue }
                     let offset = (hour * 60 + min - current + 1440) % 1440
-                    if offset > 0 && offset <= WarningStages.lead / 60 {
+                    if offset > 0 && offset <= WarningStages.minutesAhead {
                         candidates.append(minute.start.addingTimeInterval(Double(offset * 60)))
                     }
                 }
@@ -44,16 +44,32 @@ extension Rules {
 }
 
 struct WarningStages {
-    static let lead = 30 * 60
-    private var seen = [String: Int]()
+    private static let marks = [1800, 900, 300]
+    // Sample just before the first mark, even across a minute or day boundary.
+    static let horizon = marks[0] + 2
+    static let minutesAhead = (horizon + 59) / 60
+    private var closest = [String: Int]()
     private var previews = [String: Date]()
+    private var lastUpdate: Date?
 
     mutating func advance(_ left: [String: Int]) -> [String] {
-        seen = seen.filter { left[$0.key].map { (1...Self.lead).contains($0) } == true }
+        closest = closest.filter { left[$0.key] != nil }
         var alerts = [String]()
-        for (key, seconds) in left where (1...Self.lead).contains(seconds) {
-            let stage = seconds <= 60 ? 4 : seconds <= 300 ? 3 : seconds <= 900 ? 2 : 1
-            if stage > (seen[key] ?? 0) { alerts.append(key); seen[key] = stage }
+        for (key, seconds) in left where seconds > 0 {
+            let previous = closest[key]
+            // A new/extended window arms future marks, never catch up on missed ones.
+            if let previous, seconds > previous + 2 {
+                previews[key] = nil
+                closest[key] = seconds
+            } else {
+                closest[key] = min(previous ?? seconds, seconds)
+            }
+            if seconds <= 60 {
+                if (previous ?? 61) > 60 { alerts.append(key) }
+            } else if let previous, previous > seconds, previous - seconds <= 3,
+                      Self.marks.contains(where: { seconds <= $0 && $0 < previous }) {
+                alerts.append(key)
+            }
         }
         return alerts
     }
@@ -86,10 +102,18 @@ struct WarningStages {
     }
 
     mutating func visible(_ left: [String: Int], names: [String: String], now: Date) -> [Group] {
-        for key in advance(left) { previews[key] = now.addingTimeInterval(10) }
+        // Waking, switching clocks and resuming a quota must not replay old previews.
+        if let lastUpdate, !(0...3.5).contains(now.timeIntervalSince(lastUpdate)) {
+            closest.removeAll()
+            previews.removeAll()
+        }
+        lastUpdate = now
+        for key in advance(left) where (left[key] ?? 0) > 60 {
+            previews[key] = now.addingTimeInterval(10)
+        }
         previews = previews.filter { key, expiry in
             guard let seconds = left[key] else { return false }
-            return seconds > 60 && seconds <= Self.lead && now < expiry
+            return seconds > 60 && seconds <= Self.marks[0] && now < expiry
         }
         // Keep the nearest final countdown in place even during another rule's preview.
         let countdown = left.values.filter { (1...60).contains($0) }.min()
