@@ -51,8 +51,9 @@ jobs:
             chip: Apple-Silicon
           - arch: x86_64
             chip: Intel
-    # Xcode can target both architectures on one runner image.
-    runs-on: macos-15-intel
+    # Build natively for Apple Silicon and cross-compile the Intel DMG.
+    # package.sh checks the architecture of every executable in both images.
+    runs-on: macos-15
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v7
@@ -62,7 +63,7 @@ jobs:
         with:
           python-version: '3.13'
       - name: Verify proxy, network recovery and concurrent calendar writes
-        if: matrix.arch == 'x86_64'
+        if: matrix.arch == 'arm64'
         run: |
           python3 -B -m unittest discover -s tests -p 'test_*.py'
           bash tests/verify_macos_services.sh
