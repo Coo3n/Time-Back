@@ -8,8 +8,9 @@ import argparse
 import json
 import os
 import re
-import select
+import selectors
 import socket
+import time
 
 HERE = Path(__file__).resolve().parent
 if __name__ == '__main__':
@@ -85,8 +86,14 @@ def proxy_blocks(data, host, now, usage=None):
     key = target_for_host(normalized, host)
     return bool(key and closed(normalized, key, now, (usage or {}).get(key, 0)))
 
+# poll handles high file descriptors without allocating a kqueue per tunnel.
+# Windows uses its socket-only selector with just two members.
+RelaySelector = getattr(selectors, 'PollSelector', selectors.DefaultSelector)
+
 class ProxyHandler(BaseHTTPRequestHandler):
     rbufsize = 0
+    policy_interval = 0.5
+    stall_timeout = 120
 
     def setup(self):
         self.request.settimeout(10)
@@ -95,24 +102,103 @@ class ProxyHandler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def relay(self, upstream, host):
-        upstream.settimeout(5)
-        self.connection.settimeout(5)
-        peers = {self.connection: upstream, upstream: self.connection}
+    def handle(self):
         try:
-            while not self.server.blocks(host):
-                readable, _, _ = select.select(list(peers), [], [], 0.5)
-                for source in readable:
+            super().handle()
+        except (ConnectionError, socket.timeout):
+            # A browser can cancel before we finish reading or replying.
+            self.close_connection = True
+
+    def relay(self, upstream, host, initial=b'', *, close_on_response=False):
+        self.close_connection = True
+        peers = {self.connection: upstream, upstream: self.connection}
+        pending = {}  # destination -> remainder of one read, never an unbounded queue
+        deadlines = {}
+        eof = set()
+        interests = {}
+
+        def watch():
+            for sock, other in peers.items():
+                events = 0
+                if sock not in eof and other not in pending:
+                    events |= selectors.EVENT_READ
+                if sock in pending:
+                    events |= selectors.EVENT_WRITE
+                if events == interests.get(sock, 0):
+                    continue
+                if not events:
+                    selector.unregister(sock)
+                elif interests.get(sock):
+                    selector.modify(sock, events)
+                else:
+                    selector.register(sock, events)
+                interests[sock] = events
+
+        def write(sock, data):
+            nonlocal last_activity
+            try:
+                written = sock.send(data)
+            except BlockingIOError:
+                if sock in pending:
+                    return  # no progress, keep the original deadline
+                written = 0
+            else:
+                if not written:
+                    raise ConnectionError('Closed socket')
+                last_activity = time.monotonic()
+            if written < len(data):
+                pending[sock] = memoryview(data)[written:]
+                deadlines[sock] = time.monotonic() + self.stall_timeout
+            elif sock in pending:
+                del pending[sock], deadlines[sock]
+            else:
+                return  # normal fast path, no change to selector interests
+            watch()
+
+        try:
+            with RelaySelector() as selector:
+                for sock in peers:
+                    sock.setblocking(False)
+                watch()
+                last_activity = time.monotonic()
+                if initial:
+                    write(upstream, initial)
+                while selector.get_map():
+                    ready = selector.select(self.policy_interval)
+                    now = time.monotonic()
                     if self.server.blocks(host):
                         return
-                    data = source.recv(65536)
-                    if not data:
+                    # Preserve idle tunnels. Bound only stalled writes and
+                    # abandoned half-closed sockets, even if the reverse side is busy.
+                    if deadlines and now >= min(deadlines.values()):
                         return
-                    peers[source].sendall(data)
+                    if eof and now - last_activity >= self.stall_timeout:
+                        return
+                    for key, events in ready:
+                        sock = key.fileobj
+                        if events & selectors.EVENT_WRITE:
+                            write(sock, pending[sock])
+                        if events & selectors.EVENT_READ:
+                            try:
+                                data = sock.recv(65536)
+                            except BlockingIOError:
+                                continue
+                            if data:
+                                write(peers[sock], data)
+                            else:
+                                # Plain HTTP asks the origin for Connection: close.
+                                # Its EOF completes the response, even if the
+                                # browser hasn't closed its writing side yet.
+                                if sock is upstream and close_on_response:
+                                    return
+                                # Forward a FIN after draining this direction.
+                                # The opposite endpoint may still owe a reply.
+                                eof.add(sock)
+                                last_activity = now
+                                peers[sock].shutdown(socket.SHUT_WR)
+                                watch()
         except OSError:
             return
-        finally:
-            self.close_connection = True
 
     def blocked_page(self, status, notice):
         from shared.blocked import render
@@ -147,8 +233,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
             self.blocked_page(200, dict(reason=params.get('reason', [None])[0], at=params.get('at', [None])[0]))
             return
         if self.command == 'GET' and self.path == '/_timeback/health':
-            self.send_response(200)
+            self.send_response(200 if self.server.healthy() else 503)
             self.send_header('X-TimeBack-Proxy', '1')
+            self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', '0')
             self.send_header('Connection', 'close')
             self.end_headers()
@@ -187,11 +274,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             connection = 'Upgrade' if self.headers.get('Upgrade') else 'close'
             authority = host + (':' + str(port) if port != 80 else '')
             request = f'{self.command} {path} HTTP/1.1\r\nHost: {authority}\r\nConnection: {connection}\r\n{headers}\r\n'
-            try:
-                upstream.sendall(request.encode('latin-1'))
-                self.relay(upstream, host)
-            except OSError:
-                pass
+            self.relay(upstream, host, request.encode('latin-1'), close_on_response=connection == 'close')
         self.close_connection = True
 
     do_HEAD = do_GET
@@ -234,10 +317,11 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
 class Proxy(ThreadingHTTPServer):
     daemon_threads = True
-    def __init__(self, address, blocks, connect=None, notice=None, attempt=None):
+    def __init__(self, address, blocks, connect=None, notice=None, attempt=None, healthy=None):
         super().__init__(address, ProxyHandler)
         self.blocks = blocks
         self.notice = notice or (lambda host: {})
+        self.healthy = healthy or (lambda: True)
         self.attempt = attempt
         self.connect = connect or (lambda host, port: socket.create_connection((host, port), timeout=5))
 

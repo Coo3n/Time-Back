@@ -52,10 +52,11 @@ func tick() {
         if previous != rules { attempts.removeAll(); previous = rules }
         currentRules = rules
         let pids = Set(running.map { $0.processIdentifier })
+        let monitoredApps = Set(rules.apps)
         attempts = attempts.filter { pids.contains($0.key) }
         latestError = nil
         for app in running {
-            guard let id = app.bundleIdentifier, rules.apps.contains(id), id != "local.focuswindow.mac",
+            guard let id = app.bundleIdentifier, monitoredApps.contains(id), id != "local.focuswindow.mac",
                   app.activationPolicy == .regular || id == "com.hnc.Discord" else { continue }
             let key = "app:" + id
             if !rules.closed(at: now, target: key, usedSeconds: used[key] ?? 0) {

@@ -92,6 +92,25 @@ import Foundation
         let bridge = DesktopDelegate()
         let model = bridge.focus
         precondition(model.preview)
+        // These synthetic subdomains use the built-in cinema icon exclusion.
+        // No service, live window, network request or user settings are needed.
+        let initial = model.rules
+        model.rules.domains = (0..<2_000).map { "sample-\($0).ivi.ru" }
+        model.now = .distantPast
+        for domain in model.rules.domains {
+            let key = "domain:" + domain
+            precondition(bridge.known(key))
+            let result = try await bridge.perform("icon", ["key":key])
+            precondition(result.isEmpty)
+        }
+        precondition(model.now == .distantPast, "Icon bursts must not re-read rules and agent status")
+        model.rules = initial
+        precondition(!bridge.known("domain:sample-0.ivi.ru") && bridge.known("domain:youtube.com"))
+        precondition(bridge.known("app:com.example.game"))
+        model.rules.apps.removeAll()
+        precondition(!bridge.known("app:com.example.game"))
+        model.rules = initial
+        print("PASS: 2,000 local icon requests reuse one current resource index and skip polling")
         model.backgroundReady = true
         model.proxyReady = true
         let key = "domain:youtube.com"

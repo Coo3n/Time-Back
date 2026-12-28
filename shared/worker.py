@@ -8,8 +8,8 @@ import json
 import os
 import threading
 import time
-from mac.focus import Proxy, proxy_blocks, Rule
-from shared.policy import target_for_host, validate_window
+from mac.focus import Proxy, Rule
+from shared.policy import closed, target_for_host, validate_window
 from shared.blocked import notice
 from shared.usage import UsageStore, activity_reasons, fresh
 
@@ -54,7 +54,11 @@ class UsageRuntime:
         self.proxy = None
         self.port = port
         self.proxy_attempt = float('-inf')
+        self.last_tick_at = float('-inf')
         self.ensure_proxy()
+
+    def healthy(self):
+        return 0 <= time.monotonic() - self.last_tick_at < 8
 
     def ensure_proxy(self):
         now = time.monotonic()
@@ -62,7 +66,7 @@ class UsageRuntime:
             return
         self.proxy_attempt = now
         try:
-            self.proxy = Proxy(('127.0.0.1', self.port), self.blocks, notice=self.block_notice,
+            self.proxy = Proxy(('127.0.0.1', self.port), self.blocks, notice=self.block_notice, healthy=self.healthy,
                                attempt=lambda: record_site_attempt(self.folder))
             threading.Thread(target=self.proxy.serve_forever, daemon=True).start()
             self.error = None
@@ -75,8 +79,14 @@ class UsageRuntime:
         return snapshot.get('seconds', {}) if snapshot.get('date') == now.strftime('%Y-%m-%d') else {}
 
     def blocks(self, host):
+        rules = self.rules
+        if not rules.get('enabled'):
+            return False
+        key = target_for_host(rules, host)
+        if not key:
+            return False
         now = datetime.now()
-        return proxy_blocks(self.rules, host, now, self._today_seconds(now))
+        return closed(rules, key, now, self._today_seconds(now).get(key, 0))
 
     def block_notice(self, host):
         rules, now = self.rules, datetime.now()
@@ -89,11 +99,13 @@ class UsageRuntime:
         candidate = load_json(self.rules_file, None)
         if candidate is not None:
             try:
-                Rule.from_dict(dict(candidate, apps=[]))
+                validated = Rule.from_dict(dict(candidate, apps=[]))
                 validate_window(candidate)
                 for window in (candidate.get('schedules') or {}).values():
                     validate_window(window)
-                self.rules = candidate
+                # Normalize once before publishing a new snapshot. Relays only
+                # need to match the host and consult live hours and usage.
+                self.rules = dict(candidate, domains=list(validated.domains))
             except (KeyError, TypeError, ValueError):
                 error = 'Не удалось прочитать правила; действуют последние корректные'
         now = datetime.now(); wall = now.timestamp()
@@ -123,6 +135,8 @@ class UsageRuntime:
                              audioBrowsers=sorted({p['browser'] for p in pulses if p.get('audioSupported') is True}),
                              proxyRunning=self.proxy is not None, error=error)
         atomic_json(self.folder / 'usage-state.json', self.snapshot)
+        # A listener can still accept sockets while its accounting loop is stuck.
+        self.last_tick_at = time.monotonic()
         return self.snapshot
 
 

@@ -15,6 +15,8 @@ import Darwin
   precondition(!NetworkControl.restored(["running":false],since:100))
   precondition(!NetworkControl.restored(["running":true,"updated":99.0,"enabled":false,"owned":0],since:100))
   precondition(!NetworkControl.restored(["running":true,"updated":101.0,"enabled":true,"owned":0],since:100))
+  precondition(!NetworkControl.restored(["running":true,"updated":101.0,"enabled":false,"owned":1],since:100))
+  precondition(!NetworkControl.restored(["running":true,"updated":101.0,"enabled":false,"owned":0,"error":"test"],since:100))
   precondition(NetworkControl.restored(["running":true,"updated":101.0,"enabled":false,"owned":0],since:100))
   print("PASS: control rejects FIFO and restoration requires fresh acknowledgement")
  }

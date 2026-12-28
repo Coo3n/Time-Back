@@ -7,7 +7,19 @@ import ServiceManagement
 
 @MainActor
 final class Focus: ObservableObject {
-    @Published var rules = Rules()
+    @Published var rules = Rules() {
+        didSet { resourceKeys = nil }
+    }
+    // A snapshot can produce one icon request per resource. Keep membership
+    // checks constant-time without retaining keys after a rules change.
+    private var resourceKeys: Set<String>?
+    func hasResource(_ key: String) -> Bool {
+        if let resourceKeys { return resourceKeys.contains(key) }
+        var keys = Set(rules.apps.map { "app:" + $0 })
+        keys.formUnion(rules.domains.lazy.map { "domain:" + $0 })
+        resourceKeys = keys
+        return keys.contains(key)
+    }
     @Published var names = [String: String]()
     @Published var paths = [String: String]()
     @Published var now = Date()

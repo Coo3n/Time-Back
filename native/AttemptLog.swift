@@ -2,12 +2,25 @@ import Foundation
 import Darwin
 
 /// Only calendar dates and integer totals cross the process boundary.
-struct AttemptLog {
+struct AttemptLog: Sendable {
     enum Event { case site, app, off, pause, minute }
     private struct Day: Codable {
         var sites = 0, apps = 0, off = 0, pauses = 0, minutes = 0
         var totals: [String: Int] {
             ["sites": sites, "apps": apps, "off": off, "pauses": pauses, "minutes": minutes]
+        }
+        mutating func add(_ event: Event, count: Int) {
+            switch event {
+            case .app: apps += count
+            case .site: sites += count
+            case .off: off += count
+            case .pause: pauses += count
+            case .minute: minutes += count
+            }
+        }
+        static func + (lhs: Day, rhs: Day) -> Day {
+            Day(sites: lhs.sites + rhs.sites, apps: lhs.apps + rhs.apps, off: lhs.off + rhs.off,
+                pauses: lhs.pauses + rhs.pauses, minutes: lhs.minutes + rhs.minutes)
         }
     }
 
@@ -24,38 +37,79 @@ struct AttemptLog {
         return try JSONDecoder().decode([String: Day].self, from: Data(contentsOf: file))
     }
 
-    func days() throws -> [String: [String: Int]] {
+    // Both the agent and the app have a main run loop to keep responsive.
+    // All access to pending is confined to this process's serial I/O queue.
+    private final class Writer: @unchecked Sendable {
+        let queue = DispatchQueue(label: "timeback.attempts", qos: .utility)
+        let writes = DispatchGroup()
+        var pending: [URL: [String: Day]] = [:]
+    }
+    private static let writer = Writer()
+
+    static var hasPendingWrites: Bool {
+        writer.writes.wait(timeout: .now()) == .timedOut
+    }
+
+    // A normal Quit can follow a pause/off action immediately. Give pending
+    // work a chance to finish without tying up AppKit or waiting indefinitely.
+    static func finishBeforeExit() async -> Bool {
+        let deadline = DispatchTime.now() + .milliseconds(200)
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: writer.writes.wait(timeout: deadline) == .success)
+            }
+        }
+    }
+
+    func days() async throws -> [String: [String: Int]] {
         #if DEBUG_PREVIEW
         return [:]
         #else
-        return try read().mapValues { $0.totals }
+        return try await withCheckedThrowingContinuation { continuation in
+            Self.writer.queue.async {
+                do {
+                    // A calendar read immediately after an action sees it even
+                    // while the other process owns the file lock.
+                    let days = try read().merging(Self.writer.pending[file] ?? [:], uniquingKeysWith: +)
+                    continuation.resume(returning: days.mapValues { $0.totals })
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
         #endif
     }
 
-    // Use a separate lock file: atomic replacement changes the inode of the data file.
-    // Statistics failures must never interrupt enforcement or replace unreadable history.
     func record(_ event: Event, at date: Date = Date(), count: Int = 1) {
         #if !DEBUG_PREVIEW
         guard count > 0 else { return }
+        let key = Self.day(date)
+        Self.writer.writes.enter()
+        Self.writer.queue.async {
+            let first = Self.writer.pending[file] == nil
+            Self.writer.pending[file, default: [:]][key, default: Day()].add(event, count: count)
+            // The first event keeps the group entered until the whole batch is done.
+            if first { flush() } else { Self.writer.writes.leave() }
+        }
+        #endif
+    }
+
+    private func flush() {
+        dispatchPrecondition(condition: .onQueue(Self.writer.queue))
+        // The lock file keeps the same inode when the JSON file is replaced.
         let lock = folder.appendingPathComponent("attempt-days.lock")
         let fd = open(lock.path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { return }
-        defer { close(fd) }
-        guard flock(fd, LOCK_EX) == 0 else { return }
-        defer { flock(fd, LOCK_UN) }
-        guard var days = try? read() else { return }
-        let key = Self.day(date)
-        var day = days[key] ?? Day()
-        switch event {
-        case .app: day.apps += count
-        case .site: day.sites += count
-        case .off: day.off += count
-        case .pause: day.pauses += count
-        case .minute: day.minutes += count
+        defer { if fd >= 0 { close(fd) } }
+        let locked = fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0
+        if fd >= 0 && !locked && (errno == EWOULDBLOCK || errno == EINTR) {
+            // Only one retry per file. New events accumulate by day, without
+            // blocking a thread or adding a wait to application termination.
+            Self.writer.queue.asyncAfter(deadline: .now() + .milliseconds(50)) { flush() }
+            return
         }
-        days[key] = day
+        defer { Self.writer.writes.leave() }
+        guard let delta = Self.writer.pending.removeValue(forKey: file),
+              locked, var days = try? read() else { return }
+        days.merge(delta, uniquingKeysWith: +)
         try? JSONEncoder().encode(days).write(to: file, options: .atomic)
-        #endif
     }
 }
 

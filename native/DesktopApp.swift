@@ -91,6 +91,15 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard AttemptLog.hasPendingWrites else { return .terminateNow }
+        Task {
+            _ = await AttemptLog.finishBeforeExit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url, url.isFileURL,
               url.path == Bundle.main.resourceURL!.appendingPathComponent("desktop/index.html").path else {
@@ -119,8 +128,7 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
         if focus.locked { throw fail("Правила закреплены до перезагрузки") }
     }
     func known(_ key: String) -> Bool {
-        key == "common" || (key == Rules.seriesKey && focus.rules.series == true) || (key.hasPrefix("app:") && focus.rules.apps.contains(String(key.dropFirst(4)))) ||
-            (key.hasPrefix("domain:") && focus.rules.domains.contains(String(key.dropFirst(7))))
+        key == "common" || (key == Rules.seriesKey && focus.rules.series == true) || focus.hasResource(key)
     }
     func apply(_ next: Rules) throws {
         focus.update(next)
@@ -183,11 +191,13 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
     }
 
     func perform(_ action: String, _ payload: [String: Any]) async throws -> [String: Any] {
-        focus.tick()
+        // The icon list comes from the current rules snapshot. Reading and
+        // decoding every rules/status file once per row stalls large lists.
+        if action != "icon" { focus.tick() }
         let needsFilter = focus.rules.enabled && !focus.rules.domains.isEmpty
         switch action {
         case "attemptStats":
-            do { return ["days": try AttemptLog(folder: folder).days()] }
+            do { return ["days": try await AttemptLog(folder: folder).days()] }
             catch { throw fail("Не удалось прочитать статистику") }
         case "state":
             var systemSites = await Task.detached { SystemProxy.status() }.value
