@@ -110,9 +110,10 @@ class WarningStages:
                 self.until.pop(key, None)
             elif any(left <= threshold < previous for threshold in PREVIEWS):
                 self.until[key] = now + 10
-        # A later reminder must never hide an already running last minute.
-        timer = min((left for left in remaining.values() if 0 < left <= 60), default=None)
-        preview = min((left for key, left in remaining.items()
-                       if self.until.get(key, now) > now), default=None)
-        return [(label([k for k, left in remaining.items() if left == seconds]), seconds)
-                for seconds in (timer, preview) if seconds is not None]
+        # A final countdown and several early reminders can all be due in one tick.
+        previews = {remaining[key] for key, until in self.until.items() if until > now}
+        by_time = {}
+        for key, left in remaining.items():
+            if 0 < left <= 60 or left in previews:
+                by_time.setdefault(left, []).append(key)
+        return [(label(by_time[left]), left) for left in sorted(by_time)]

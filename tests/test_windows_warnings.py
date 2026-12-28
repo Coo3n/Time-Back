@@ -5,6 +5,7 @@ from unittest.mock import patch
 from windows.agent import enforce
 from windows.closing_warning import WarningStages, countdowns
 from windows.core import SERIES_KEY, defaults
+from windows.warning_panel import stack_layout
 
 
 class WindowsWarnings(unittest.TestCase):
@@ -66,6 +67,29 @@ class WindowsWarnings(unittest.TestCase):
                          [('example.org', 32), ('Сериалы', 900)])
         self.assertEqual(stages.update({self.key: 22, SERIES_KEY: 890}, 38), [('example.org', 22)])
         self.assertEqual(stages.update({}, 39), [])
+
+    def test_simultaneous_timers_and_all_previews(self):
+        stages = WarningStages()
+        deadlines = {'app:A': 20, self.key: 20, SERIES_KEY: 40, 'app:B': 60,
+                     'domain:C': 300, 'domain:D': 900, 'app:E': 1800}
+        for elapsed in range(-1, 61):
+            left = {key: t - elapsed for key, t in deadlines.items() if t > elapsed}
+            groups = stages.update(left, elapsed)
+            timers = [t - elapsed for t in (20, 40, 60) if 0 < t - elapsed <= 60]
+            early = [t - elapsed for t in (300, 900, 1800) if 0 <= elapsed < 10]
+            self.assertEqual([seconds for _, seconds in groups], timers + early)
+            if elapsed == 0:
+                self.assertEqual(groups[0][0], 'Сайты и приложения')
+            if elapsed == 20:
+                self.assertEqual(groups[0][0], 'Сериалы')
+
+    def test_stack_height_and_remaining_groups(self):
+        groups = [('Example', left) for left in range(1, 9)]
+        for height, count in [(720, 6), (434, 6), (433, 5), (298, 4), (94, 1), (58, 1), (57, 0)]:
+            visible, more, inset = stack_layout(groups, height)
+            self.assertEqual(visible, groups[:count])
+            self.assertEqual(more, len(groups) - count)
+            self.assertLessEqual(inset * 2 + count * 68 - 10, height)
 
     def test_short_windows_only_cross_thresholds_after_opening(self):
         for minutes, expected in [(1, []), (2, []), (3, []), (5, []), (7, [300]),

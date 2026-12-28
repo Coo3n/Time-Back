@@ -11,10 +11,10 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleVersion</key>
-	<string>17</string>
+	<string>18</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Time Back проверяет вкладки для ограничений сайтов и дневных лимитов. Правило «Сериалы» распознаёт серии по заголовку и адресу страницы на этом Mac. Адреса и заголовки не сохраняются.</string>
+	<string>Time Back проверяет вкладки для ограничений сайтов и дневных лимитов. Для правила «Сериалы» проверяются адрес и заголовок. В Safari агент может локально прочитать HTML активной видеостраницы для проверки метаданных. Содержимое не сохраняется.</string>
 </dict>
 </plist>

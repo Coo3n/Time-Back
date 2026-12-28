@@ -55,6 +55,26 @@ import Foundation
         precondition(combined.count == 1 && combined.first?.title == "Сайты и приложения")
         let nearest = presentation.visible([key:59, site:20], names: names, now: date(21,13,2))
         precondition(nearest.first?.title == "youtube.com" && nearest.first?.seconds == 20)
+        // Distinct times each get a row, whether they are timers or previews.
+        let deadlines = [key:20, site:20, Rules.seriesKey:40, "app:B":60,
+                         "domain:C":300, "domain:D":900, "app:E":1800]
+        var simultaneous = WarningStages()
+        for elapsed in -1...60 {
+            let left = deadlines.mapValues { $0 - elapsed }.filter { $0.value > 0 }
+            let groups = simultaneous.visible(left, names:names, now:before.addingTimeInterval(Double(elapsed)))
+            let timers = [20,40,60].map { $0 - elapsed }.filter { (1...60).contains($0) }
+            let early = (0..<10).contains(elapsed) ? [300,900,1800].map { $0 - elapsed } : []
+            precondition(groups.map { $0.seconds } == timers + early)
+            if elapsed == 0 { precondition(groups.first?.title == "Сайты и приложения") }
+            if elapsed == 20 { precondition(groups.first?.title == "Сериалы") }
+        }
+        let crowded = (1...8).map { WarningStages.Group(keys:[key], names:names, seconds:$0) }
+        for (height, count) in [(720,6),(434,6),(433,5),(298,4),(94,1),(58,1),(57,0)] {
+            let stack = WarningStack(crowded, workHeight:CGFloat(height))
+            precondition(stack.visible.count == count && stack.more == crowded.count - count)
+            precondition(stack.visible.map { $0.seconds } == Array(1..<(count+1)))
+            precondition(2 * stack.inset + CGFloat(count * 68 - 10) <= CGFloat(height))
+        }
         r.limitMinutes = 10
         precondition(r.secondsToClose(key, at: before, used: 550, active: true) == 50)
         precondition(r.secondsToClose(key, at: before, used: 550, active: false) == 300)

@@ -115,14 +115,29 @@ struct WarningStages {
             guard let seconds = left[key] else { return false }
             return seconds > 60 && seconds <= Self.marks[0] && now < expiry
         }
-        // Keep the nearest final countdown in place even during another rule's preview.
-        let countdown = left.values.filter { (1...60).contains($0) }.min()
-        let preview = previews.keys.compactMap { left[$0] }.min()
-        return [countdown, preview].compactMap { seconds in
-            guard let seconds else { return nil }
-            let keys = left.compactMap { $0.value == seconds ? $0.key : nil }
-            return Group(keys: keys, names: names, seconds: seconds)
+        // A final countdown and several early reminders can all be due in one tick.
+        let previewTimes = Set(previews.keys.compactMap { left[$0] })
+        var byTime = [Int: [String]]()
+        for (key, seconds) in left where (1...60).contains(seconds) || previewTimes.contains(seconds) {
+            byTime[seconds, default: []].append(key)
         }
+        return byTime.keys.sorted().map { Group(keys: byTime[$0]!, names: names, seconds: $0) }
+    }
+}
+
+struct WarningStack {
+    static let height: CGFloat = 58
+    static let gap: CGFloat = 10
+    static let margin: CGFloat = 18
+    let visible: ArraySlice<WarningStages.Group>
+    let more: Int
+    let inset: CGFloat
+
+    init(_ groups: [WarningStages.Group], workHeight: CGFloat) {
+        inset = min(Self.margin, max(0, (workHeight - Self.height) / 2))
+        let capacity = Int((workHeight - 2 * inset + Self.gap) / (Self.height + Self.gap))
+        visible = groups.prefix(max(0, min(6, capacity)))
+        more = groups.count - visible.count
     }
 }
 
@@ -133,14 +148,16 @@ final class ClosingWarning {
 
     func update(_ remaining: [String: Int], names: [String: String], now: Date) {
         let groups = stages.visible(remaining, names: names, now: now)
-        for panel in panels.dropFirst(groups.count) { panel.hide() }
-        guard !groups.isEmpty, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        var top = screen.visibleFrame.maxY - 18
-        for (index, group) in groups.enumerated() {
+        let screen = groups.isEmpty ? nil : (NSScreen.main ?? NSScreen.screens.first)
+        let frame = screen?.visibleFrame ?? .zero
+        let stack = WarningStack(groups, workHeight: frame.height)
+        for panel in panels.dropFirst(stack.visible.count) { panel.hide() }
+        var top = frame.maxY - stack.inset
+        for (index, group) in stack.visible.enumerated() {
             if panels.count == index { panels.append(WarningPanel()) }
-            let panel = panels[index]
-            panel.show(group, right: screen.visibleFrame.maxX - 18, top: top)
-            top -= 68
+            panels[index].show(group, more: index == stack.visible.count - 1 ? stack.more : 0,
+                               right: frame.maxX - WarningStack.margin, top: top)
+            top -= WarningStack.height + WarningStack.gap
         }
     }
 }
@@ -149,9 +166,10 @@ private final class WarningPanel {
     private var panel: NSPanel?
     private let title = NSTextField(labelWithString: "")
     private let subtitle = NSTextField(labelWithString: "")
+    private let overflow = NSTextField(labelWithString: "")
 
     private func makePanel() -> NSPanel {
-        let box = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 268, height: 58),
+        let box = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 268, height: WarningStack.height),
                           styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         box.level = .statusBar
         box.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
@@ -178,7 +196,9 @@ private final class WarningPanel {
         title.lineBreakMode = .byTruncatingTail
         subtitle.frame = NSRect(x: 47, y: 10, width: 208, height: 17)
         subtitle.font = .monospacedDigitSystemFont(ofSize: 13, weight: .regular)
-        for child in [icon, title, subtitle] { content.addSubview(child) }
+        overflow.font = .systemFont(ofSize: 12, weight: .semibold)
+        overflow.textColor = icon.contentTintColor
+        for child in [icon, title, subtitle, overflow] { content.addSubview(child) }
         box.contentView = content
         return box
     }
@@ -187,10 +207,17 @@ private final class WarningPanel {
         if panel?.isVisible == true { panel?.orderOut(nil) }
     }
 
-    func show(_ group: WarningStages.Group, right: CGFloat, top: CGFloat) {
+    func show(_ group: WarningStages.Group, more: Int, right: CGFloat, top: CGFloat) {
         let box = panel ?? makePanel()
         panel = box
         title.stringValue = group.title
+        overflow.isHidden = more == 0
+        if more > 0 {
+            overflow.stringValue = "ещё \(more)"
+            overflow.sizeToFit()
+            overflow.setFrameOrigin(NSPoint(x: subtitle.frame.maxX - overflow.frame.width, y: 30))
+        }
+        title.frame.size.width = subtitle.frame.width - (more == 0 ? 0 : overflow.frame.width + 8)
         subtitle.stringValue = group.subtitle
         subtitle.textColor = group.seconds <= 10 ? NSColor(red: 1, green: 0.76, blue: 0.48, alpha: 1)
                                                  : NSColor(white: 0.85, alpha: 1)

@@ -1120,7 +1120,7 @@ function presetButton(id,name,description,action,symbol='arrow'){
 }
 function seriesChoice(panel,add,compact=false){
  const description=state.rules.series?'В списке · Открыть правило':compact?'По содержанию на любых сайтах':
-  state.platform==='mac'?'По заголовку и адресу страницы':'С расширением Chrome или Edge';
+  state.platform==='mac'?'По признакам сериала на странице':'С расширением Chrome или Edge';
  const row=presetButton('series',compact?names(seriesKey):seriesTitle,description,add,state.rules.series?'arrow':'plus');
  row.classList.add('series-choice');
  if(state.rules.series)row.classList.add('existing');
@@ -1391,7 +1391,7 @@ function showCounters(back,series=false){
   const connected=series?state.usage?.seriesBrowsers:state.usage?.browsers;
   const missing=supported.filter(id=>!connected?.includes(id));
   if(series){
-   setText(intro,mac?'Проверяем адрес и заголовок. Расширение проверяет ещё описание и плеер.':'Подключи расширение в каждом браузере. Оно проверит адрес, заголовок, описание и плеер.');
+   setText(intro,mac?'Проверяем адрес и заголовок. В Safari и с расширением учитываем и разметку страницы.':'Подключи расширение в каждом браузере. Оно проверит адрес, заголовок, описание и плеер.');
   }else intro.hidden=missing.length<supported.length||!counterReady();
   const label=missing.length===supported.length?'Подключить расширение':
    !missing.length?'Настроить расширение':missing.length===1?'Подключить '+browserName(missing[0]):'Подключить другой браузер';
@@ -1572,7 +1572,7 @@ function updateSiteLimitNotice(){
  setText(box.lastChild,series?'Проверка сериалов в браузерах':'Счётчики браузеров');
  if(series){
   const mac=state.platform==='mac';
-  const note=mac?'Проверяем адрес и заголовок вкладки.':'Для проверки нужно расширение Chrome или Edge.';
+  const note=mac?'Ищем признаки сериала на странице.':'Для проверки нужно расширение Chrome или Edge.';
   setText(box.firstChild,note+' Возможны ошибки распознавания.');
   return;
  }

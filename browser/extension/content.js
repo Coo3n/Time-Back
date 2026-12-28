@@ -10,14 +10,19 @@ function words(value) {
 
 function pageMetadata() {
   const types = new Set();
-  const descriptions = [];
+  const descriptions = [], titles = [];
+  const meta = key=>document.querySelector('meta[name="'+key+'" i], meta[property="'+key+'" i]')?.content;
+  function heading(value) {
+    if (typeof value === 'string' && titles.length < 8) titles.push(words(value.slice(0, 500)));
+  }
+  for (const key of ['og:title','twitter:title']) heading(meta(key));
   function describe(value) {
     if (typeof value === 'string' && descriptions.length < 10) descriptions.push(words(value.slice(0, 900)));
   }
   // Read only recognised descriptors. A SPA may replace these without a
   // navigation, so each inspection uses the current document, without a cache.
   for (const key of ['description','og:description','twitter:description']) {
-    describe(document.querySelector('meta[name="'+key+'" i], meta[property="'+key+'" i]')?.content);
+    describe(meta(key));
   }
   describe(document.querySelector('meta[itemprop~="description" i]')?.content);
   const microdata = document.querySelector('[itemscope][itemtype*="schema.org/" i]');
@@ -32,7 +37,10 @@ function pageMetadata() {
     }
     const nodeTypes = [item['@type']].flat().filter(t=>typeof t === 'string').map(t=>t.split('/').pop().toLowerCase());
     for (const type of nodeTypes) types.add(type);
-    if (nodeTypes.some(type=>['webpage','videoobject','tvseries','tvseason','tvepisode','episode'].includes(type))) describe(item.description);
+    if (nodeTypes.some(type=>['webpage','videoobject','tvseries','tvseason','tvepisode','episode'].includes(type))) {
+      heading(item.name);
+      describe(item.description);
+    }
     // Recommendations and review subjects are not the current episode.
     for (const key of ['@graph', 'mainEntity', 'partOfSeries', 'partOfSeason', 'video']) visit(item[key], depth + 1);
   }
@@ -43,12 +51,12 @@ function pageMetadata() {
     remaining -= data.length;
     try { visit(JSON.parse(data)); } catch {}
   }
-  const og = document.querySelector('meta[property="og:type"]')?.content?.toLowerCase();
+  const og = meta('og:type')?.trim().toLowerCase();
   if (og === 'article' || ['review','article','newsarticle','blogposting','reportagenewsarticle',
     'course','howto','searchresultspage','collectionpage','learningresource'].some(t=>types.has(t))) return null;
-  const series = og === 'video.tv_show' || og === 'video.episode' ||
+  const series = og === 'video.tv_show' || og === 'video.episode' || !!meta('video:series') ||
     ['tvseries','tvseason','tvepisode'].some(t=>types.has(t));
-  return {series, descriptions, list:types.has('itemlist')};
+  return {series, descriptions, titles, list:types.has('itemlist')};
 }
 
 function hasPlayer(requireEpisode) {
@@ -76,27 +84,38 @@ function hasPlayer(requireEpisode) {
 function seriesPage() {
   // A result page or a discussion is not a viewing session, even with embedded video.
   if (/(^|\.)(?:google\.[a-z.]+|yandex\.[a-z.]+|ya\.ru|bing\.com|duckduckgo\.com|search\.yahoo\.com|youtube\.com|youtu\.be|vk\.com|vkvideo\.ru|ok\.ru|reddit\.com|tiktok\.com|instagram\.com|facebook\.com|x\.com|twitter\.com|wikipedia\.org|github\.com|coursera\.org|udemy\.com|stepik\.org)$/.test(location.hostname)) return false;
-  const title = words((document.title || document.querySelector('meta[property="og:title"]')?.content || '').slice(0, 500));
   // Ignore query text. Hash routers can contain the actual path of an episode.
   let path = (location.pathname + (/^#!?\//.test(location.hash) ? location.hash.split('?')[0] : '')).slice(0, 1024);
   try { path = decodeURIComponent(path); } catch {}
+  const host = location.hostname.replace(/\.+$/, '');
+  // A featured episode in a mixed site's home-page carousel is not the page itself.
+  const smotrim = /(^|\.)smotrim\.ru$/.test(host);
+  if (smotrim && path === '/') return false;
+  if (smotrim && /^\/serials(?:\/[a-z0-9-]+)?\/?$/i.test(path) && !/\/(?:news|reviews?|trailers?|articles?)\/?$/i.test(path)) return true;
+  const showPage = smotrim && /^\/(?:brand|video)\/\d+\/?$/i.test(path);
+  const animeItem = /^\/catalog\/item\/[^/]+\/?$/i.test(path);
   const episodeRoute = /\/(?:serials?|serialy|tv[-_]?series|tv[-_]?shows?|series|сериалы?)\/[^/ ]+/i.test(path);
   if (/\/(?:catalog|catalogue|browse|collections?|serials?|serialy|series|сериалы?|каталог)\/?$/i.test(path)) return false;
   path = words(path);
   if (/ (?:search|poisk|поиск|docs?|wiki|guide|reviews?|obzor|news|trailers?|treyler|blog|forum|recap|lessons?|courses?|tutorials?|articles?|podcasts?|collections?|podborki) /.test(path)) return false;
   const editorial = / (?:(?:видео)?обзор[а-я]*|рецензи[а-я]*|новост[а-я]*|стать[яеию]|трейлер[а-я]*|тизер[а-я]*|разбор[а-я]*|пересказ[а-я]*|реакци[а-я]*|обсужден[а-я]*|дат[аы] выхода|что посмотреть|где (?:можно )?(?:по)?смотреть|поиск|обучени[а-я]*|документаци[а-я]*|урок[а-я]*|видеокурс[а-я]*|лекци[а-я]*|онлайн курс|подкаст[а-я]*|reviews?|news|articles?|trailers?|recaps?|reactions?|tutorials?|courses?|lessons?|podcasts?|documentation|where to watch|release date) /;
   const listing = / (?:каталог|подборк[а-я]*|рейтинг сериалов|список сериалов|топ [0-9]+|лучшие сериалы|фильмы и сериалы|tv series list|best tv shows|top [0-9]+) /;
+  const metadata = pageMetadata();
+  if (!metadata || metadata.descriptions.some(text=>editorial.test(text))) return false;
+  const title = [words((document.title || '').slice(0, 500)), ...metadata.titles].join(' ');
   if (editorial.test(title) || listing.test(title) || / (?:apple watch|xbox series) /.test(title)) return false;
   const episode = / (?:s[0-9]{1,2} ?e[0-9]{1,4}|(?:серия|эпизод|episode|seriya) [0-9]{1,4}|[0-9]{1,4} (?:я |й |ю )?(?:сери[яиюй]|эпизод[а-я]*|seriya)|все (?:серии|сезоны)|all episodes) /;
   const season = / (?:(?:сезон|season|sezon) [0-9]{1,2}|[0-9]{1,2}(?: й|st|nd|rd|th)? (?:сезон[а-я]*|season|sezon)) /;
   const category = / (?:(?:мини|мульт|теле)?сериал(?:ы|а|у|е|ом|ов|ам|ами|ах)?|serials?|serialy|tv ?shows?|tv ?series|series|seasons|episodes|дорам[а-я]*) /;
   const viewing = / (?:(?:по)?смотреть|плеер|смотри(?:те)?|просмотр[ау]?|онлайн|smotret|online|watch|stream(?:ing)?|player) /;
+  // Some anime season pages build the player only when an episode is chosen.
+  // Titles and the season slug still identify an individual show on mirrors.
+  if (animeItem && (season.test(path) || episode.test(path)) &&
+      (/(^|\.)yummyani\.me$/.test(host) || / (?:аниме|anime) /.test(title) && viewing.test(title))) return true;
   const titleSeries = category.test(title), routeSeries = category.test(path);
   const viewingIntent = viewing.test(title) || viewing.test(path);
   const numbered = episode.test(title) || episode.test(path) ||
     ((season.test(title) || season.test(path)) && (viewingIntent || titleSeries || routeSeries));
-  const metadata = pageMetadata();
-  if (!metadata || metadata.descriptions.some(text=>editorial.test(text))) return false;
   if (!numbered && !metadata.series && /^ (?:все )?(?:сериалы|дорамы|tv shows) (?:онлайн |online |$)/.test(title)) return false;
   if (metadata.list && !metadata.series && !numbered && !episodeRoute) return false;
   // A site's generic blurb about its entire video library is weak evidence.
@@ -115,6 +134,8 @@ function seriesPage() {
   if (!likely && !viewingIntent && !metadata.descriptions.some(text=>viewing.test(text))) return false;
 
   // Explicit episode pages can wait for a click before creating their player.
+  // Smotrim uses video.movie for both standalone films and series landing pages.
+  if (viewing.test(title) && (metadata.series || (showPage && (titleSeries || numbered)))) return true;
   if (numbered && routeSeries && / (?:смотреть|watch) /.test(title) && / (?:онлайн|online) /.test(title)) return true;
   return hasPlayer(!likely);
 }

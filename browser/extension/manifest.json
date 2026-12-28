@@ -7,7 +7,7 @@
     "48": "icon-48.png",
     "128": "icon-128.png"
   },
-  "version": "1.2.0",
+  "version": "1.2.6",
   "description": "Ограничения сайтов и сериалов по расписанию и дневному лимиту. Распознавание в браузере.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsyoZiUusId/ASi4OVwhOwN0P4XG/NR0meXJ+beaIpjGe3djlWI/JfQ8SWygSdLGugmEMUoQupgJXSjz2v1G6CpgxbZIqhS0YwrItbhXMh9Yw4QcjA8Ul7psvp4SzP3MOqflUtTwbThvKtG1gQ8ViABJ78wmuxDrQNK6ICjCxnOzqnEsEbiHjYysT4g7WEpN8/oC+1IlmFeq282L96oIjYnc3arzF/i+DxtVs/WlS6IO8voQVLt350yVj97LapRJCWsb3ZWycmfNS7DAa/nNZI3blZ8s1w6cp2wLSbP/R58lvHqIwb/DRk8Hcxj7OJ7e//8UFWyIJHwLQtzn6WsgUiQIDAQAB",
   "permissions": [

@@ -45,7 +45,58 @@ private final class Fixture: NSObject {
 }
 
 @main struct SeriesVerification {
+    static func verifyMetadata() {
+        let media = "https://player.example/watch/123"
+        let tv = #"<meta content="video.tv_show" property="og:type">"#
+        for url in [media, "https://smotrim.ru/brand/234", "https://smotrim.ru/video/345",
+                    "https://old.yummyani.me/catalog/item/sakura", "https://mirror.example/anime/456?season=2"] {
+            precondition(SeriesDetector.needsMetadata(address: url, title: "Сакура"), url)
+            precondition(SeriesDetector.matchesMetadata(address: url, title: "Сакура", head: tv), url)
+        }
+        for url in ["https://smotrim.ru/", "https://smotrim.ru/news/123", "https://smotrim.ru/serials",
+                    "https://shop.example/brand/123", "https://ozon.ru/catalog/item/123", "https://vk.com/video/123",
+                    "https://user:pass@user.example/video/1", "https://youtube.com/watch/1",
+                    "https://localhost/watch/123", "https://intranet.local/video/123", "http://192.168.1.1/video/1",
+                    "http://[::1]/video/123", "http://127.0.0.1:8876/watch/1", "file:///watch/123", "https://example.org/",
+                    media + "/private", media + "?token=123", media + "#id", "https://account.example/video/1",
+                    "https://old.yummyani.me/catalog/item/sakura-2nd-season-2026-01-02"] {
+            precondition(!SeriesDetector.needsMetadata(address: url, title: nil), url)
+            precondition(!SeriesDetector.matchesMetadata(address: url, title: nil, head: tv), url)
+        }
+        for title in ["Купить билет", "Личный кабинет", "Новости", "Обзор сериала", "Трейлер", "Сериал смотреть онлайн"] {
+            precondition(!SeriesDetector.needsMetadata(address: media, title: title), title)
+        }
+        let positives = [
+            #"<html><head><META PROPERTY='OG:TYPE' CONTENT='VIDEO.EPISODE'></head></html>"#,
+            #"<meta property="video:series" content="https://player.example/series/123">"#,
+            #"<meta name="description" content="Смотрите сериал &#171;Сакура&#187; прямо сейчас">"#,
+            #"<meta name=twitter:title content="Сакура, 7 серия"><meta property='og:description' content='Смотреть онлайн'>"#,
+            #"<script type="application/ld+json">{"@type":"WebPage","mainEntity":{"@type":["VideoObject","TVSeries"]}}</script>"#,
+            #"<script type="application/ld+json">{"@graph":[{"@type":"https://schema.org/TVEpisode"}]}</script>"#,
+            #"<script type="application/ld+json">[{"@type":"VideoObject","description":"Смотреть 1 сезон онлайн"}]</script>"#
+        ]
+        for head in positives {
+            precondition(SeriesDetector.matchesMetadata(address: media, title: "Сакура", head: head), head)
+        }
+        let negatives = [
+            #"<meta name=description content='Смотреть фильмы и сериалы онлайн бесплатно'>"#,
+            #"<meta property='og:type' content='video.movie'><meta name='description' content='Смотреть аниме в HD'>"#,
+            #"<meta property='og:title' content='Обзор 3 сезона'>"# + tv,
+            #"<meta property='og:type' content='article'>"# + tv,
+            #"<script type='application/ld+json'>{"@type":"Movie","relatedLink":{"@type":"TVEpisode"}}</script>"#,
+            #"<script type='application/ld+json'>{"@type":"NewsArticle","mainEntity":{"@type":"TVSeries"}}</script>"#,
+            #"<script type='application/ld+json'>{bad json}</script>"#,
+            "<script>let x = '\(tv)'</script>", "<!--\(tv)-->", "<head></head><body>\(tv)</body>",
+            "<!ENTITY foo 'placeholder'>" + tv, String(repeating: " ", count: 96 * 1024) + tv
+        ]
+        for (index, head) in negatives.enumerated() {
+            precondition(!SeriesDetector.matchesMetadata(address: media, title: "Сакура", head: head), "negative \(index)")
+        }
+        print("PASS: public media gate, OG, Twitter, JSON-LD, SEO, articles, films and unrelated page exclusions")
+    }
+
     static func main() {
+        verifyMetadata()
         let cases: [(String,String,Bool)] = [
             ("#/season-2/episode-7","Воспроизведение",true),
             ("watch?v=123","Что посмотреть из сериалов",false),
@@ -71,7 +122,22 @@ private final class Fixture: NSObject {
             ("docs/series", "Time series and object serialization", false),
             ("app?query=season-5-episode-1", "Поиск", false),
             ("player/42", "Видео онлайн в HD", false),
-            ("index", "Концерт смотреть онлайн бесплатно", false)
+            ("index", "Концерт смотреть онлайн бесплатно", false),
+            ("catalog/item/sakura-2nd-season-2026-01-02", "", true),
+            ("catalog/item/sakura-1st-season", "Сакура", true),
+            ("catalog/item/bleach-3rd-season", "Блич", true),
+            ("catalog/item/show-12th-season", "Show", true),
+            ("watch/102", "Сакура, 2-й сезон", true),
+            ("catalog/item/show", "Аниме «Путь» — 3-я серия", true),
+            ("anime/103", "Сакура [ТВ-2] смотреть онлайн", true),
+            ("anime/104", "Аниме «Путь» — 2 сезон", true),
+            ("catalog/item/sakura-2nd-season", "Трейлер аниме Сакура", false),
+            ("news/sakura-2nd-season", "Аниме — 2 сезон смотреть онлайн", false),
+            ("catalog/item/show", "Полнометражное аниме — смотреть онлайн бесплатно", false),
+            ("catalog/item/winter", "Скидки на зимний сезон", false),
+            ("catalog/item/tv-2", "ТВ-2 смотреть онлайн", false),
+            ("catalog", "Каталог аниме онлайн", false),
+            ("search?q=anime-2nd-season", "Аниме второй сезон онлайн", false)
         ]
         for (path,title,expected) in cases {
             let input = "https://unknown.example/" + path
@@ -83,6 +149,21 @@ private final class Fixture: NSObject {
         let site = "https://example.org/a", episode = "Название 1 сезон 2 серия"
         precondition(!blocked.enforcesDomains && blocked.checksSeries && !blocked.blocks(site))
         precondition(blocked.blocks(site,title:episode))
+        let anime = "https://old.yummyani.me/catalog/item/sakura-2nd-season-2026-01-02"
+        precondition(blocked.blocks(anime, title: "Сакура 2 — смотреть аниме онлайн бесплатно на YummyAnime | Ями Аниме"))
+        precondition(blocked.blocks(anime)) // Title may arrive after the initial URL.
+        let mixed = "https://smotrim.ru/"
+        precondition(!blocked.blocks(mixed, title: "СМОТРИМ ГЛАВНОЕ, ВЕСТИ, ФИЛЬМЫ, СЕРИАЛЫ, ШОУ И ЭФИР РОССИЙСКИХ КАНАЛОВ"))
+        precondition(!blocked.blocks(mixed, title: "Новости, фильмы и сериалы онлайн"))
+        precondition(blocked.blocks(mixed + "serials"))
+        precondition(blocked.blocks(mixed + "serials/", title: "Смотреть сериалы онлайн, бесплатные многосерийные фильмы в хорошем качестве"))
+        precondition(blocked.blocks(mixed + "brand/123", title: "Сериал Ночной город (2026) — смотреть онлайн в хорошем качестве на «СМОТРИМ»"))
+        precondition(blocked.blocks(mixed + "video/456", title: "Сериал Ночной город 1 сезон 1 серия - смотреть онлайн в хорошем качестве на «СМОТРИМ»"))
+        precondition(!blocked.blocks(mixed + "brand/123", title: "Фильм Тихий океан (2027) — смотреть онлайн бесплатно в хорошем качестве на «СМОТРИМ»"))
+        precondition(!blocked.blocks(mixed + "video/456", title: "Вести — смотреть онлайн"))
+        precondition(!blocked.blocks(mixed + "news/123", title: "Сериал Ночной город — смотреть онлайн"))
+        precondition(blocked.blocks(mixed + "serials/2026"))
+        precondition(!blocked.blocks("https://notsmotrim.ru/serials"))
         precondition(!blocked.blocks("http://127.0.0.1:8876/_timeback/blocked",title:episode))
         rules.pauseUntil = moment.timeIntervalSince1970+5
         precondition(!SiteSnapshot(rules:rules,used:[:],now:moment).required)
@@ -90,6 +171,7 @@ private final class Fixture: NSObject {
         rules.schedules = [Rules.seriesKey:AccessWindow(start:"10:00",end:"11:00",days:[1],scheduleEnabled:false,limitMinutes:5)]
         let opened = SiteSnapshot(rules:rules,used:[Rules.seriesKey:299],now:moment)
         precondition(!opened.checksSeries && opened.blocks(site,title:episode))
+        precondition(!opened.blocks(anime))
         let limited = SiteSnapshot(rules:rules,used:[Rules.seriesKey:300],now:moment)
         precondition(limited.replacement(for:"https://fresh.test",title:episode)?.contains("reason=limit") == true)
         rules.series = nil

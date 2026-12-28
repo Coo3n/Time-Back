@@ -1,6 +1,6 @@
 import Foundation
 
-/// Browser automation supplies a title and an address, never page contents.
+/// Check the URL and title first. Safari may supply selected metadata as a fallback.
 /// Use overlapping playback and episode signals, ignoring searches and query strings.
 enum SeriesDetector {
     private struct Signal {
@@ -18,8 +18,11 @@ enum SeriesDetector {
     private static let season = Signal(#"\b(?:сезон(?:ы|ов|а)?|seasons?|sezon)\b"#)
     private static let series = Signal(#"\b(?:сериал(?:ы|а|у|ов|ам|ами|е|ом|ах)?|мультсериал\w*|дорам\w*|serial[yis]?|tv series|tv show|tv shows|tvseries|ситком\w*)\b"#)
     private static let episode = Signal(#"\b(?:сери[яиюй]|эпизод\w*|episodes?|seriya|seria|epizod)\b"#)
-    private static let numbered = Signal(#"\b(?:\d{1,4} *(?:сери[яиюй]|эпизод\w*|episode|seriya|seria)|(?:сери[яиюй]|эпизод|episodes?|seriya|seria) *\d{1,4})\b"#)
-    private static let seasonNumber = Signal(#"\b(?:\d{1,3} *(?:сезон\w*|sezon|season)|(?:сезон|sezon|season) *\d{1,3})\b"#)
+    private static let numbered = Signal(#"\b(?:\d{1,4} *(?:(?:я|ю|й|го) *)?(?:сери[яиюй]|эпизод\w*|episode|seriya|seria)|(?:сери[яиюй]|эпизод|episodes?|seriya|seria) *\d{1,4})\b"#)
+    private static let seasonNumber = Signal(#"\b(?:\d{1,3}(?:st|nd|rd|th| *й| *го)? *(?:сезон\w*|sezon|season)|(?:сезон|sezon|season) *\d{1,3})\b"#)
+    private static let itemPath = Signal(#"/(?:catalog(?:ue)?/item|anime|аниме)/[^/]+"#)
+    private static let anime = Signal(#"\b(?:аниме|anime)\b"#)
+    private static let tvNumber = Signal(#"\b(?:тв|tv) *\d{1,2}\b"#)
     private static let code = Signal(#"\bs\d{1,3} *e\d{1,4}\b"#)
     private static let watch = Signal(#"\b(?:смотреть|смотри|онлайн|online|watch|stream(?:ing)?|smotret|плеер|player)\b"#)
     private static let quality = Signal(#"\b(?:бесплатно|подряд|все серии|в хорошем качестве|озвучк\w*|дубляж\w*|hd|fullhd|1080p?|720p?|free|full episodes?)\b"#)
@@ -38,6 +41,12 @@ enum SeriesDetector {
         let labels = host.split(separator: ".")
         if labels.contains(where: { ["google","bing","duckduckgo","wikipedia","imdb","github","reddit","coursera","stepik","udemy"].contains($0) })
             || search.inText(path) { return false }
+        // Smotrim mixes news, films and series. Only its dedicated section
+        // is unambiguous without a title. Numeric brand/video IDs are shared.
+        if host == "smotrim.ru" || host.hasSuffix(".smotrim.ru") {
+            if path.isEmpty || path == "/" { return false }
+            if path == "/serials" || path.hasPrefix("/serials/") { return true }
+        }
         let heading = String((title ?? "").prefix(480)).lowercased()
         let text = (heading + " " + path).replacingOccurrences(of: #"[-_.+/]+"#, with: " ", options: .regularExpression)
         guard !about.inText(text) else { return false }
@@ -46,10 +55,111 @@ enum SeriesDetector {
         let catalogue = series.inText(text)
         let hasEpisode = numbered.inText(text)
         let hasSeason = seasonNumber.inText(text)
+        // Some anime players expose no episode number in the title. A detail
+        // route and a numbered season in its slug survive a change of mirror.
+        if itemPath.inText(path) && (hasSeason || hasEpisode) { return true }
+        if playback && anime.inText(text) && tvNumber.inText(text) { return true }
         if hasEpisode && hasSeason { return true }
         if code.inText(text) && (playback || episodePath.inText(path) || quality.inText(text)) { return true }
         if playback && (catalogue || hasEpisode || hasSeason || episode.inText(text)) { return true }
         if quality.inText(text) && (hasSeason || hasEpisode || catalogue || (season.inText(text) && episode.inText(text))) { return true }
         return episodePath.inText(path) && (hasEpisode || hasSeason || (catalogue && episode.inText(text)))
+    }
+
+    private static let mediaPath = Signal(#"^/(?:[a-z]{2}/)?(?:watch|video|player|brand|catalog(?:ue)?/item|anime|аниме|serials?|serialy|series|tvshows?|episodes?|seasons?|сериалы?)/[^/]+"#)
+    private static let excludedHost: Set<String> = [
+        "localhost", "local", "lan", "intranet", "internal", "home", "corp", "onion", "arpa", "private",
+        "google", "bing", "yandex", "ya", "duckduckgo", "youtube", "youtu", "vk", "vkvideo", "ok",
+        "instagram", "facebook", "tiktok", "twitter", "reddit", "telegram", "whatsapp", "discord",
+        "wikipedia", "github", "gitlab", "imdb", "coursera", "stepik", "udemy", "mail", "drive",
+        "auth", "account", "accounts", "login", "admin", "cloud", "bank", "news", "shop", "store",
+        "amazon", "market", "ebay", "ozon", "wildberries", "aliexpress", "avito"
+    ]
+    private static let privatePath = Signal(#"(?:^|[/._-])(?:private|account|profile|settings|login|signup|admin|auth|payment|orders?|cart|checkout|inbox|messages?|shop|store|search|news|articles?|reviews?|trailers?)(?:[/._-]|$)"#)
+    private static let unrelated = Signal(#"\b(?:вести|новост\w*|интервью|прямой эфир|магазин\w*|купить|цен[аыу]|руб\w*|корзин\w*|личный кабинет|авторизаци\w*|sign in|login|shop|price|news|checkout)\b"#)
+
+    /// Only ambiguous public media detail pages may request a local Safari source read.
+    static func needsMetadata(address: String, title: String?) -> Bool {
+        guard address.utf8.count <= 4096, let url = URL(string: address),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.user == nil, url.password == nil, url.port == nil,
+              let host = url.host()?.lowercased(), host.contains("."), !host.contains(":"),
+              host.last?.isLetter == true, host != "x.com", !host.hasSuffix(".x.com"), host != "t.me",
+              !host.split(separator: ".").contains(where: { excludedHost.contains(String($0)) })
+        else { return false }
+        let path = url.path.lowercased()
+        guard mediaPath.inText(path), !privatePath.inText(path), !search.inText(path),
+              url.fragment == nil, !path.contains(".."),
+              url.query == nil || URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.allSatisfy({
+                  let key = $0.name.lowercased()
+                  return key.hasPrefix("utm_") || ["from", "ref", "lang", "episode", "season", "series", "play", "t"].contains(key)
+              }) == true else { return false }
+        let heading = String((title ?? "").prefix(480)).lowercased()
+        return !unrelated.inText(heading) && !about.inText(heading + " " + path) &&
+            !matches(address: address, title: title)
+    }
+
+    private struct Metadata {
+        var types = Set<String>()
+        var text = [String]()
+        mutating func add(_ value: Any?) {
+            if let value = value as? String, text.count < 16 { text.append(String(value.prefix(900)).lowercased()) }
+        }
+
+        // Do not follow links or inspect reviews, recommendations or unrelated list entries.
+        mutating func visit(_ node: Any, depth: Int = 0) {
+            guard depth <= 4 else { return }
+            if let array = node as? [Any] {
+                for item in array.prefix(40) { visit(item, depth: depth + 1) }
+            } else if let item = node as? [String: Any] {
+                let raw = item["@type"] as? [String] ?? [item["@type"] as? String ?? ""]
+                let names = raw.compactMap { $0.split(separator: "/").last?.lowercased() }
+                types.formUnion(names)
+                if !Set(names).isDisjoint(with: ["webpage", "videoobject", "tvseries", "tvseason", "tvepisode"]) {
+                    add(item["name"])
+                    add(item["description"])
+                }
+                for key in ["@graph", "mainEntity", "partOfSeries", "partOfSeason", "video"] {
+                    if let child = item[key] { visit(child, depth: depth + 1) }
+                }
+            }
+        }
+    }
+
+    private static let show = Signal(#"\b(?:сериал[ауе]?|мультсериал[ауе]?|дорам[ауые]|tv series|tv show|все серии|all episodes)\b"#)
+    private static let streaming = Signal(#"\b(?:смотрите|смотреть|онлайн|online|watch|stream(?:ing)?|smotret|плеер|player)\b"#)
+
+    static func matchesMetadata(address: String, title: String?, head: String) -> Bool {
+        guard needsMetadata(address: address, title: title), !head.isEmpty, head.utf8.count <= 384 * 1024 else { return false }
+        let prefix = head.prefix(96 * 1024)
+        let end = prefix.range(of: #"</head\b|<body\b"#, options: [.regularExpression, .caseInsensitive])?.lowerBound ?? prefix.endIndex
+        let fragment = String(prefix[..<end])
+        // HTML parsing only. No WebView, external entities, script evaluation or resource loads.
+        guard fragment.range(of: "<!ENTITY", options: .caseInsensitive) == nil,
+              let document = try? XMLDocument(xmlString: fragment, options: [.documentTidyHTML, .nodeLoadExternalEntitiesNever]),
+              let nodes = try? document.nodes(forXPath: "/html/head/meta|/html/head/script") else { return false }
+        var data = Metadata()
+        for case let tag as XMLElement in nodes.prefix(160) {
+            func attr(_ name: String) -> String? { tag.attribute(forName: name)?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            if tag.name == "script" {
+                guard attr("type")?.lowercased() == "application/ld+json", let value = tag.stringValue,
+                      let json = try? JSONSerialization.jsonObject(with: Data(value.utf8)) else { continue }
+                data.visit(json)
+            } else if let value = attr("content"), !value.isEmpty {
+                switch (attr("property") ?? attr("name") ?? attr("itemprop"))?.lowercased() {
+                case "og:type": data.types.insert(value.lowercased())
+                case "video:series": data.types.insert("tvseries")
+                case "description", "og:description", "og:title", "twitter:description", "twitter:title": data.add(value)
+                default: break
+                }
+            }
+        }
+        guard data.types.isDisjoint(with: ["article", "newsarticle", "blogposting", "review", "course", "product",
+                                             "itemlist", "collectionpage", "searchresultspage", "howto", "learningresource"]),
+              !data.text.contains(where: { about.inText($0) || unrelated.inText($0) }) else { return false }
+        if !data.types.isDisjoint(with: ["video.tv_show", "video.episode", "tvseries", "tvseason", "tvepisode"]) { return true }
+        let heading = String((title ?? "").prefix(480)).lowercased()
+        guard streaming.inText(heading) || data.text.contains(where: streaming.inText) else { return false }
+        return data.text.contains { show.inText($0) || numbered.inText($0) || seasonNumber.inText($0) || code.inText($0) }
     }
 }

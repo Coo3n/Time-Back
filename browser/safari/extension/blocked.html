@@ -9,21 +9,25 @@
 *{box-sizing:border-box}
 html{background:#121c39;color-scheme:dark}
 body{margin:0;color:#fff9f2;font:500 16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:center;-webkit-font-smoothing:antialiased}
-.sky{position:relative;isolation:isolate;overflow:hidden;height:100vh;height:100svh;min-height:420px}
+/* Keep the wordmark, heading and opening time together, including in short windows. */
+.sky{position:relative;isolation:isolate;overflow:hidden;display:grid;place-items:center;min-height:100vh;min-height:100svh;padding:16px}
 .scene,.moon{position:absolute;z-index:-1;pointer-events:none}
-.scene{height:100%;width:100%;min-width:86vh;left:50%;transform:translateX(-50%)}
-.moon{width:clamp(125px,25vmin,320px);left:81%;top:19%;transform:translate(-50%,-50%)}
-header{display:flex;align-items:center;justify-content:center;gap:9px;position:absolute;inset:6.4% 0 auto;font-size:clamp(16px,2.1vmin,24px);font-weight:600;letter-spacing:-.04em}
-header svg{width:1.45em;height:1.45em}
-main{position:absolute;left:0;right:0;top:31%;transform:translateY(-50%);padding:0 20px;text-shadow:0 2px 20px #0f173a61}
-h1{font-size:clamp(32px,7.4vmin,100px);line-height:1.08;letter-spacing:-.046em;font-weight:580;margin:0;text-wrap:balance}
-p{font-size:clamp(16px,2.35vmin,30px);letter-spacing:-.018em;line-height:1.5;margin:1.8vmin auto 0;color:#e3e7ff;font-weight:420;text-wrap:balance}
-strong{font-weight:590;color:#fff6e2;white-space:nowrap}
-@media (max-aspect-ratio:1/1){.meteor{transform:translateY(-126px)}.moon{left:84%;top:13%;width:29vw}main{top:32%}p{max-width:23em;line-height:1.45}}
-@media (max-height:490px){header{top:4%}main{top:30%}.moon{left:87%;top:16%;width:18vw}}
-@media (max-width:480px){h1{font-size:9.5vw}p{font-size:16px;max-width:18em;margin-top:12px}.moon{top:14%}.scene{min-width:72vh}}
+.scene{height:100%;width:100%;min-width:76vh;left:50%;top:0;transform:translateX(-50%)}
+.moon{width:clamp(94px,27vmin,330px);left:80%;top:20%;transform:translate(-50%,-50%)}
+.message{position:relative;bottom:2.5vh;max-width:100%;text-align:center}
+header{display:flex;align-items:center;justify-content:center;gap:.45em;font-size:clamp(14px,2.4vmin,21px);line-height:1;font-weight:600;letter-spacing:-.03em;margin-bottom:clamp(12px,3vmin,30px)}
+header svg{width:1.55em;height:1.55em}
+header::before,header::after{content:"";height:1px;width:2.3em;background:linear-gradient(to right,transparent,currentColor);opacity:.38;margin:0 .36em}
+header::after{transform:rotate(180deg)}
+main{text-shadow:0 2px 22px #0f173a3d}
+h1{font-size:clamp(27px,min(9.8vw,7.2vh),72px);line-height:1.1;letter-spacing:-.033em;font-weight:600;margin:0;text-wrap:balance}
+p{font-size:clamp(16px,2.7vmin,24px);letter-spacing:-.012em;line-height:1.4;margin:clamp(8px,2vmin,20px) auto 0;color:#e3e7ff;font-weight:420;text-wrap:balance;font-variant-numeric:tabular-nums}
+strong{font-weight:620;color:#fff4d8;white-space:nowrap}
+@media (max-aspect-ratio:1/1){.meteor{transform:translateY(-120px)}.moon{left:82%;top:16%;width:32vw}.message{bottom:2vh}}
+@media (max-height:490px){.moon{left:84%;top:17%;width:24vh}h1{font-size:clamp(25px,min(8.7vh,9vw),40px)}}
+@media (max-height:320px){header{margin-bottom:8px}p{margin-top:5px;font-size:14px}}
 :root{
- --sky0:#0a1634;--sky1:#1b2c57;--sky2:#394879;--sky3:#8f6c99;--sky4:#e58c87;
+ --sky0:#091430;--sky1:#172857;--sky2:#233565;--sky3:#3e447a;--sky4:#d48394;
  --sky5:#ffc995;--glint:#ffe4ae;--flare:#ffac85;--ray:#ff9587;--water0:#ca8897;
  --water1:#a3779b;--water2:#656393;--water3:#314272;--water4:#0f1d3e;--peaks:#534e7a;
  --ridge:#856889;--slope:#243358;--slopeLit:#735b85;--valley:#303456;--valleyLit:#936888;
@@ -62,7 +66,7 @@ strong{font-weight:590;color:#fff6e2;white-space:nowrap}
  --frame:#fffdf4;--smoke:#fffefe;
 }
 :root[data-scene="sunset"]{
- --sky0:#322952;--sky1:#633d6a;--sky2:#964769;--sky3:#f77d69;--sky4:#ffac62;
+ --sky0:#725580;--sky1:#d58083;--sky2:#ffb589;--sky3:#ffd195;--sky4:#ffae66;
  --sky5:#ffc874;--glint:#ffffca;--flare:#ffbd53;--ray:#ff733d;--water0:#f28b68;
  --water1:#e77c70;--water2:#c75062;--water3:#683864;--water4:#312044;--peaks:#883953;
  --ridge:#d87b6d;--slope:#572345;--slopeLit:#9a4a55;--valley:#71304c;--valleyLit:#bf5a57;
@@ -76,7 +80,7 @@ strong{font-weight:590;color:#fff6e2;white-space:nowrap}
 }
 
 .sun,.daylight{display:none}
-.sun{position:absolute;z-index:-1;pointer-events:none;transform:translate(-50%,-50%);left:50%;top:51%;width:32vmin;--sunBase:#fff7bf}
+.sun{position:absolute;z-index:-1;pointer-events:none;transform:translate(-50%,-50%);left:50%;top:69%;width:23vmin;--sunBase:#fff7bf}
 :is([data-scene="morning"],[data-scene="day"],[data-scene="sunset"]) :is(.stars,.moon){display:none}
 :is([data-scene="morning"],[data-scene="day"],[data-scene="sunset"]) :is(.sun,.daylight){display:block}
 :is([data-scene="morning"],[data-scene="day"]) body{color:#102d45}
@@ -86,14 +90,16 @@ strong{font-weight:590;color:#fff6e2;white-space:nowrap}
 [data-scene="morning"] .clouds{opacity:.37}
 [data-scene="day"] :is(.lamps,.beams){display:none}
 [data-scene="day"] .sun{left:81%;top:20%;width:29vmin;--sunBase:#ffe27e}
-[data-scene="sunset"] .sun{top:54%;width:30vmin;--sunBase:#ffca56}
+[data-scene="sunset"] .sun{top:69%;width:23vmin;--sunBase:#ffca56}
 [data-scene="sunset"] .clouds{display:none}
 [data-scene="sunset"] .beams{opacity:.09}
 [data-scene="sunset"] .birds{stroke:#572042}
-[data-scene="sunset"] p{color:#ffede1}
+[data-scene="sunset"] body{color:#331d36}
+[data-scene="sunset"] main{text-shadow:0 2px 18px #ffddaa42}
+[data-scene="sunset"] :is(p,strong){color:#472034}
 @media (max-aspect-ratio:1/1){
  [data-scene="day"] .sun{left:84%;top:14%;width:32vw}
- .sun{width:37vw}
+ .sun{width:34vw}
  .birds{transform:translateY(25px)}
 }
 @media (max-width:680px){
@@ -108,7 +114,7 @@ strong{font-weight:590;color:#fff6e2;white-space:nowrap}
 <defs>
  <linearGradient id="twilight" x1="0" x2="0" y2="1">
   <stop stop-color="var(--sky0)"/><stop offset=".31" stop-color="var(--sky1)"/><stop offset=".57" stop-color="var(--sky2)"/>
-  <stop offset=".76" stop-color="var(--sky3)"/><stop offset=".89" stop-color="var(--sky4)"/><stop offset="1" stop-color="var(--sky5)"/>
+  <stop offset=".819" stop-color="var(--sky3)"/><stop offset=".926" stop-color="var(--sky4)"/><stop offset="1" stop-color="var(--sky5)"/>
  </linearGradient>
  <radialGradient id="lastLight"><stop stop-color="var(--glint)"/><stop offset=".3" stop-color="var(--flare)" stop-opacity=".75"/><stop offset="1" stop-color="var(--ray)" stop-opacity="0"/></radialGradient>
  <linearGradient id="lake" x1="0" x2="0" y2="1">
@@ -127,9 +133,9 @@ strong{font-weight:590;color:#fff6e2;white-space:nowrap}
 <g id="wood0"><use href="#pine0" transform="translate(0 40) scale(0.6)"/><use href="#pine1" transform="translate(8 45) scale(0.55)"/><use href="#pine0" transform="translate(16 54) scale(0.46)"/><use href="#pine2" transform="translate(24 40) scale(0.6)"/><use href="#pine2" transform="translate(32 47) scale(0.53)"/><use href="#pine2" transform="translate(40 27) scale(0.73)"/><use href="#pine2" transform="translate(48 65) scale(0.35)"/><use href="#pine0" transform="translate(56 63) scale(0.37)"/><use href="#pine0" transform="translate(64 40) scale(0.6)"/><use href="#pine0" transform="translate(72 57) scale(0.43)"/><use href="#pine0" transform="translate(80 34) scale(0.66)"/><use href="#pine2" transform="translate(88 26) scale(0.74)"/><use href="#pine1" transform="translate(96 35) scale(0.65)"/><use href="#pine0" transform="translate(104 49) scale(0.51)"/><use href="#pine2" transform="translate(112 27) scale(0.73)"/><use href="#pine0" transform="translate(120 36) scale(0.64)"/><use href="#pine0" transform="translate(128 33) scale(0.67)"/><use href="#pine2" transform="translate(136 49) scale(0.51)"/><use href="#pine1" transform="translate(144 69) scale(0.31)"/><use href="#pine1" transform="translate(152 67) scale(0.33)"/></g> <g id="wood1"><use href="#pine0" transform="translate(0 36) scale(0.64)"/><use href="#pine0" transform="translate(8 32) scale(0.68)"/><use href="#pine0" transform="translate(16 28) scale(0.72)"/><use href="#pine1" transform="translate(24 39) scale(0.61)"/><use href="#pine0" transform="translate(32 54) scale(0.46)"/><use href="#pine2" transform="translate(40 58) scale(0.42)"/><use href="#pine1" transform="translate(48 58) scale(0.42)"/><use href="#pine2" transform="translate(56 57) scale(0.43)"/><use href="#pine1" transform="translate(64 65) scale(0.35)"/><use href="#pine1" transform="translate(72 51) scale(0.49)"/><use href="#pine0" transform="translate(80 40) scale(0.6)"/><use href="#pine2" transform="translate(88 65) scale(0.35)"/><use href="#pine0" transform="translate(96 30) scale(0.7)"/><use href="#pine0" transform="translate(104 29) scale(0.71)"/><use href="#pine1" transform="translate(112 28) scale(0.72)"/><use href="#pine0" transform="translate(120 27) scale(0.73)"/><use href="#pine1" transform="translate(128 68) scale(0.32)"/><use href="#pine0" transform="translate(136 36) scale(0.64)"/><use href="#pine0" transform="translate(144 30) scale(0.7)"/><use href="#pine2" transform="translate(152 48) scale(0.52)"/></g>
 </defs>
 <!-- A last band of light over the pass. -->
-<path fill="url(#twilight)" d="M0 0H1600V684H0Z"/>
-<ellipse cx="798" cy="678" rx="770" ry="265" fill="url(#lastLight)"/>
-<g class="stars">
+<path fill="url(#twilight)" d="M0 0H1600V746H0Z"/>
+<ellipse cx="798" cy="742" rx="770" ry="152" fill="url(#lastLight)"/>
+<g class="stars" transform="scale(1 .69)">
 <path d="M333 84h.1M174 26h.1M1167 491h.1M223 148h.1M12 279h.1M1351 27h.1M205 9h.1M605 47h.1M1472 379h.1M112 219h.1M110 391h.1M781 130h.1M1392 291h.1M1553 497h.1M328 292h.1M240 136h.1M254 460h.1M1563 408h.1M459 503h.1M1380 433h.1M1540 157h.1M989 136h.1M708 114h.1M1258 50h.1M1300 153h.1M578 128h.1M1214 53h.1M1302 426h.1M308 72h.1M350 18h.1M1358 516h.1M1384 410h.1M1287 204h.1M1187 453h.1M418 35h.1M1429 46h.1M1450 31h.1M1071 430h.1M944 116h.1M422 103h.1M473 483h.1M1338 328h.1M1534 453h.1M1459 88h.1M1373 233h.1M159 499h.1M1034 453h.1M902 115h.1M1263 98h.1M1506 369h.1M128 500h.1M1360 227h.1M1533 97h.1M1394 21h.1M1338 442h.1M1193 466h.1M1278 481h.1M15 378h.1M1453 120h.1M195 248h.1M598 130h.1M1240 428h.1M64 236h.1M1468 158h.1M849 50h.1M135 310h.1M1520 112h.1M817 17h.1M181 306h.1M1143 70h.1M1341 232h.1M139 150h.1M1344 149h.1M1342 250h.1M30 204h.1M40 324h.1M860 430h.1M145 404h.1M1440 443h.1M238 427h.1M205 270h.1M1036 114h.1M238 374h.1M1082 431h.1M1457 10h.1M233 137h.1M1456 303h.1M10 422h.1M247 133h.1M1286 365h.1M1294 512h.1M1399 70h.1M1411 225h.1M1329 76h.1M613 499h.1M1258 259h.1M1262 296h.1M56 281h.1M1277 229h.1M272 516h.1M709 459h.1" stroke="white" opacity=".4" stroke-linecap="round" stroke-width="1.3"/>
 <path d="M1386 15h.1M1461 393h.1M220 242h.1M1351 265h.1M1332 278h.1M69 138h.1M1311 279h.1M466 429h.1M749 500h.1M951 98h.1M858 488h.1M704 66h.1M1361 516h.1M179 237h.1M771 503h.1M1157 13h.1M1517 312h.1M1558 262h.1M1321 305h.1M1411 304h.1M1494 126h.1M1529 356h.1M179 422h.1M601 47h.1M460 473h.1M1101 71h.1M1381 140h.1M701 92h.1M303 207h.1M249 327h.1M1271 320h.1M997 509h.1M1541 77h.1M486 88h.1M1056 67h.1M1316 108h.1M782 454h.1M454 511h.1M1135 137h.1M602 40h.1M479 71h.1M342 58h.1M1255 426h.1M1296 134h.1M1360 208h.1M344 130h.1M779 117h.1" stroke="white" opacity=".6" stroke-linecap="round" stroke-width="2.0"/>
 <path d="M1318 461h.1M806 495h.1M1359 114h.1M816 480h.1M422 71h.1M1519 239h.1M485 73h.1M480 22h.1M1021 31h.1M778 16h.1M579 504h.1M1262 124h.1M490 56h.1M479 111h.1M740 68h.1M723 106h.1M24 61h.1M1179 111h.1M959 101h.1M37 166h.1" stroke="white" opacity=".8" stroke-linecap="round" stroke-width="2.7"/>
@@ -143,21 +149,22 @@ strong{font-weight:590;color:#fff6e2;white-space:nowrap}
 <g class="daylight">
  <g fill="#fff" opacity=".8" class="clouds">
   <path id="cloud" d="M-25 279Q-18 236 28 244Q54 192 102 218C131 155 226 161 247 225Q283 207 303 242Q333 236 349 261L433 272L304 274L342 280Z"/>
-  <use href="#cloud" transform="translate(1638 185) scale(-.87 .68)"/>
-  <use href="#cloud" transform="translate(121 269) scale(.73 .43)"/>
-  <use href="#cloud" transform="translate(855 406) scale(.38 .22)"/>
-  <path d="M43 295h273l-158 7zM1163 423h343l-204 5zM972 389h99l-41 4z"/>
+  <use href="#cloud" transform="translate(1638 155) scale(-.87 .68)"/>
+  <use href="#cloud" transform="translate(121 233) scale(.73 .43)"/>
+  <use href="#cloud" transform="translate(962 167) scale(.38 .22)"/>
+  <path d="M43 295h273l-158 7zM1163 423h343l-204 5zM972 247h99l-41 4z"/>
  </g>
- <path class="beams" fill="#ffffec" opacity=".27" d="M804 563L0 374V449ZM792 560L1599 361V420ZM790 565L1390 450L1542 463ZM805 566L435 403L340 408ZM801 567L563 437L525 409Z"/>
- <g class="birds" fill="none" stroke="#264257" stroke-width="2.7" stroke-linecap="round">
+ <path transform="translate(0 157) scale(1 .94)" class="beams" fill="#ffffec" opacity=".16" d="M804 563L0 374V449ZM792 560L1599 361V420ZM790 565L1390 450L1542 463ZM805 566L435 403L340 408ZM801 567L563 437L525 409Z"/>
+ <g transform="translate(-125 -165)"><g class="birds" fill="none" stroke="#264257" stroke-width="2.7" stroke-linecap="round">
   <path id="gull" d="M475 466q13 -4 23 5q6 -15 20 -14"/>
   <use href="#gull" transform="translate(118 110) scale(.61)"/>
   <use href="#gull" transform="translate(305 130) scale(.72)"/>
   <use href="#gull" transform="translate(179 252) scale(.46)"/>
   <use href="#gull" transform="translate(868 209) scale(.57)"/>
   <use href="#gull" transform="translate(891 258) scale(.42)"/>
- </g>
+ </g></g>
 </g>
+<g transform="translate(0 200) scale(1 .8)">
 <g fill="var(--cloud)" opacity=".29">
  <path d="M0 444Q87 460 197 465L122 461Q176 480 634 540Q482 508 433 495Q277 474 265 460L100 449L161 449L0 430Z"/>
  <path d="M1600 457Q1397 485 1010 533L1263 508L1435 483L1391 495L1600 469Z"/>
@@ -214,6 +221,7 @@ strong{font-weight:590;color:#fff6e2;white-space:nowrap}
 <g fill="var(--shoreA)"><use href="#pine0" transform="translate(5 370) scale(4.21)"/><use href="#pine1" transform="translate(82 457) scale(3.44)"/><use href="#pine1" transform="translate(111 550) scale(2.46)"/><use href="#pine0" transform="translate(162 515) scale(2.85)"/><use href="#pine2" transform="translate(194 657) scale(1.73)"/><use href="#pine1" transform="translate(227 583) scale(2.46)"/><use href="#pine2" transform="translate(254 666) scale(1.6)"/><use href="#pine2" transform="translate(300 651) scale(1.87)"/><use href="#pine1" transform="translate(341 708) scale(1.42)"/><use href="#pine2" transform="translate(391 727) scale(1.31)"/><use href="#pine0" transform="translate(421 778) scale(0.83)"/><use href="#pine2" transform="translate(480 807) scale(0.64)"/></g>
 <path fill="var(--shoreB)" d="M1600 688L1555 755L1485 812L1418 821L1304 854L1222 888L1154 894L1134 903L1176 911L1280 919L1168 930L1274 938L1105 962L1063 957L971 1000H1600Z M0 934L127 912L197 955L282 962L383 1000H0Z"/>
 <g fill="var(--shoreB)"><use href="#pine0" transform="translate(1598 424) scale(4.9)"/><use href="#pine2" transform="translate(1534 556) scale(3.66)"/><use href="#pine0" transform="translate(1478 535) scale(3.91)"/><use href="#pine1" transform="translate(1442 673) scale(2.28)"/><use href="#pine1" transform="translate(1390 631) scale(2.95)"/><use href="#pine2" transform="translate(1360 714) scale(2.01)"/><use href="#pine0" transform="translate(1292 670) scale(2.48)"/><use href="#pine0" transform="translate(1265 731) scale(1.78)"/><use href="#pine0" transform="translate(1218 793) scale(1.1)"/><use href="#pine1" transform="translate(1195 818) scale(0.87)"/><use href="#pine1" transform="translate(12 591) scale(3.94)"/><use href="#pine2" transform="translate(92 745) scale(2.36)"/><use href="#pine0" transform="translate(119 787) scale(1.73)"/><use href="#pine2" transform="translate(167 813) scale(1.5)"/><use href="#pine0" transform="translate(202 876) scale(1.15)"/></g>
+</g>
 </svg>
 <svg class="moon" viewBox="0 0 240 240" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
  <defs><radialGradient id="aura"><stop stop-color="#ffedc7" stop-opacity=".39"/><stop offset=".31" stop-color="#ffedc7" stop-opacity=".13"/><stop offset="1" stop-color="#ffedc7" stop-opacity="0"/></radialGradient></defs>
@@ -229,11 +237,15 @@ strong{font-weight:590;color:#fff6e2;white-space:nowrap}
  <circle cx="150" cy="150" r="53" fill="#fff7be" opacity=".23"/>
  <circle cx="150" cy="150" r="44" fill="url(#orb)"/>
 </svg>
-<header><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 12a13.5 13.5 0 1 1-.2 9.2M3 5.5V13h7.6M17 9v8l5 3"/></svg>Time Back</header>
+<div class="message">
+<header><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+ <path d="M3.4 11.4a13.2 13.2 0 1 1 0 9.1M3 4.8v7.1h7.1M16 8.3v8l5.6 3.1"/>
+</svg>Time Back</header>
 <main>
  <h1>Сайт на паузе</h1>
  <p hidden></p>
 </main>
+</div>
 </div>
 </body>
 </html>

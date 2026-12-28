@@ -5,10 +5,17 @@ import os
 import struct
 from pathlib import Path
 
-WIDTH, HEIGHT, GAP = 268, 58, 10
+WIDTH, HEIGHT, GAP, MARGIN = 268, 58, 10, 18
 
 
-def render(groups):
+def stack_layout(groups, work_height):
+    inset = max(0, min(MARGIN, (work_height - HEIGHT) // 2))
+    capacity = (work_height - 2 * inset + GAP) // (HEIGHT + GAP)
+    visible = groups[:max(0, min(6, capacity))]
+    return visible, len(groups) - len(visible), inset
+
+
+def render(groups, more=0):
     from PIL import Image, ImageDraw, ImageFont
     fonts = Path(os.environ['WINDIR']) / 'Fonts'
     bold = ImageFont.truetype(str(fonts / 'seguisb.ttf'), 14)
@@ -22,8 +29,13 @@ def render(groups):
         draw.ellipse((15, top+19, 35, top+39), outline=accent, width=2)
         draw.line((25, top+23, 25, top+29, 30, top+32), fill=accent, width=2)
         name = ' '.join(name.split())[:64]
-        if draw.textlength(name, font=bold) > 208:
-            while name and draw.textlength(name + '…', font=bold) > 208:
+        available = 208
+        if more and i == len(groups) - 1:
+            overflow = f'ещё {more}'
+            available -= draw.textlength(overflow, font=bold) + 8
+            draw.text((255, top+18), overflow, '#8cb8ff', bold, anchor='rm')
+        if draw.textlength(name, font=bold) > available:
+            while name and draw.textlength(name + '…', font=bold) > available:
                 name = name[:-1]
             name += '…'
         draw.text((47, top+18), name, '#ffffff', bold, anchor='lm')
@@ -69,8 +81,11 @@ class WarningPanel:
         info = MonitorInfo(size=c.sizeof(MonitorInfo))
         if not u.GetMonitorInfoW(u.MonitorFromWindow(u.GetForegroundWindow(), 1), c.byref(info)):
             raise c.WinError(c.get_last_error())
-        image = render(groups)
-        point = w.POINT(info.work.right - image.width - 18, info.work.top + 18)
+        visible, more, inset = stack_layout(groups, info.work.bottom - info.work.top)
+        if not visible:
+            return False
+        image = render(visible, more)
+        point = w.POINT(info.work.right - image.width - MARGIN, info.work.top + inset)
         # Opaque rounded rectangles on transparent black give premultiplied BGRA.
         header = struct.pack('<IiiHH24x', 40, image.width, -image.height, 1, 32)
         pixels = c.c_void_p()
@@ -89,13 +104,13 @@ class WarningPanel:
             g.SelectObject(dc, old)
             g.DeleteObject(bitmap)
             g.DeleteDC(dc)
+        return True
 
     def update(self, groups):
         msg = w.MSG()
         while self.user.PeekMessageW(c.byref(msg), None, 0, 0, 1):
             self.user.DispatchMessageW(c.byref(msg))
-        self.draw(groups)
-        self.user.ShowWindow(self.hwnd, 8)  # SW_SHOWNA
+        self.user.ShowWindow(self.hwnd, 8 if self.draw(groups) else 0)  # SW_SHOWNA / SW_HIDE
 
     def close(self):
         self.user.DestroyWindow(self.hwnd)

@@ -86,6 +86,12 @@ struct SiteSnapshot: Equatable {
 
     func replacement(for address: String, title: String? = nil, domainsOnly: Bool = false) -> String? {
         guard let restriction = restriction(for: address, title: title, domainsOnly: domainsOnly) else { return nil }
+        return page(for: restriction)
+    }
+
+    var seriesPage: String? { seriesRestriction.map(page) }
+
+    private func page(for restriction: Restriction) -> String {
         // Never put a tab URL, domain, title, or usage counter in browser history.
         let page = "http://127.0.0.1:8876/_timeback/blocked"
         guard let next = restriction.nextOpening(after: now) else { return page }
@@ -94,16 +100,43 @@ struct SiteSnapshot: Equatable {
     }
 }
 
+// Only retain a temporary fingerprint and a decision. A negative result gets a
+// second chance after lazy loading. Never use a cached positive to redirect.
+private final class MetadataSample {
+    static let shared = MetadataSample()
+    private let lock = NSLock()
+    private var last: (id: Int, result: Bool, expiry: TimeInterval)?
+
+    func check(id: Int, forBlocking: Bool, read: () -> Bool?) -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock()
+        let cached = last
+        lock.unlock()
+        if let cached, cached.id == id, now < cached.expiry, !forBlocking || !cached.result {
+            return cached.result
+        }
+        let result = read()
+        lock.lock()
+        last = (id, result == true, now + (result == nil ? 30 : 8))
+        lock.unlock()
+        return result == true
+    }
+}
+
 /// Use the browser's published scripting dictionary, addressed by PID. No script or page content is executed.
 struct BrowserEvents {
     typealias Descriptor = NSAppleEventDescriptor
     let target: Descriptor
+    private let pid: pid_t
+    private let isForeground: () -> Bool
     let safari: Bool
     enum Issue: Error { case invalid, denied, gone }
     static func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { ($0 << 8) | UInt32($1) } }
-    init(pid: pid_t, safari: Bool) {
+    init(pid: pid_t, safari: Bool, isForeground: (() -> Bool)? = nil) {
+        self.isForeground = isForeground ?? { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
         self.target = Descriptor(processIdentifier: pid)
         self.safari = safari
+        self.pid = pid
     }
 
     func authorize() throws {
@@ -158,7 +191,26 @@ struct BrowserEvents {
         try object("prop", "prop", Descriptor(typeCode: Self.code(name)), container)
     }
 
-    func selectedPage(checkSeries: Bool) throws -> (address: String, isSeries: Bool)? {
+    // Safari exposes the loaded source as a tab property. No second HTTP request,
+    // injected JavaScript or access to the source of background tabs.
+    private func metadataMatch(_ tab: Descriptor, address: String, title: String?, forBlocking: Bool) -> Bool {
+        guard safari, SeriesDetector.needsMetadata(address: address, title: title) else { return false }
+        var fingerprint = Hasher()
+        fingerprint.combine(pid)
+        fingerprint.combine(address)
+        fingerprint.combine(title)
+        guard isForeground() else { return false }
+        return MetadataSample.shared.check(id: fingerprint.finalize(), forBlocking: forBlocking) {
+            guard let source = try? request(property("conT", of: tab)),
+                  AEGetDescDataSize(source.aeDesc) <= 4 * 1024 * 1024,
+                  let html = source.stringValue, !html.isEmpty else { return nil }
+            let prefix = html.prefix(96 * 1024)
+            let end = prefix.range(of: "</head>", options: .caseInsensitive)?.upperBound ?? prefix.endIndex
+            return SeriesDetector.matchesMetadata(address: address, title: title, head: String(prefix[..<end]))
+        }
+    }
+
+    func selectedPage(checkSeries: Bool, forBlocking: Bool = false) throws -> (address: String, isSeries: Bool)? {
         let window = try object("cwin", "indx", Descriptor(int32: 1))
         guard try !request(property("pmnd", of: window)).booleanValue,
               try request(property("pvis", of: window)).booleanValue else { return nil }
@@ -168,7 +220,13 @@ struct BrowserEvents {
         if !checkSeries { return (address, false) }
         let title = try? request(property("pnam", of: selected)).stringValue
         guard try request(location).stringValue == address else { return nil }
-        return (address, SeriesDetector.matches(address: address, title: title))
+        if SeriesDetector.matches(address: address, title: title) { return (address, true) }
+        guard metadataMatch(selected, address: address, title: title, forBlocking: forBlocking) else {
+            return (address, false)
+        }
+        guard try request(location).stringValue == address,
+              (try? request(property("pnam", of: selected)).stringValue) == title else { return nil }
+        return (address, true)
     }
 
     // One URL read on an allowed page. Only a blocked match needs another
@@ -199,6 +257,7 @@ struct BrowserEvents {
         let windows = try object("cwin", "indx", all)
         let ids = try request(object("prop", "prop", Descriptor(typeCode: Self.code("ID  ")), windows))
         guard ids.descriptorType == typeAEList else { throw Issue.invalid }
+        var checkMetadata = false
         for n in 0..<ids.numberOfItems {
             guard stillActive() else { return }
             guard let id = ids.atIndex(n+1) else { throw Issue.invalid }
@@ -214,8 +273,12 @@ struct BrowserEvents {
             var checked = false
             for index in 0..<values.numberOfItems {
                 let title = paired ? titlesList?.atIndex(index+1)?.stringValue : nil
-                guard let url = values.atIndex(index+1)?.stringValue,
-                      let destination = policy.replacement(for: url, title: title) else { continue }
+                guard let url = values.atIndex(index+1)?.stringValue else { continue }
+                guard let destination = policy.replacement(for: url, title: title) else {
+                    if !checkMetadata, safari, n == 0, onAttempt != nil, policy.checksSeries,
+                       SeriesDetector.needsMetadata(address: url, title: title) { checkMetadata = true }
+                    continue
+                }
                 // Only count an already-blocked destination in the visible selected tab.
                 // A sweep triggered by a newly active schedule is not an attempted visit.
                 if n == 0, !checked, onAttempt != nil, previous?.blocks(url, title: title) == true {
@@ -238,6 +301,16 @@ struct BrowserEvents {
                     selected = nil
                 }
             }
+        }
+        // Keep optional metadata work behind domain checks. A failed source
+        // read must never put the whole browser into a failed state.
+        if checkMetadata, let onAttempt, stillActive(), isForeground(),
+           let page = try? selectedPage(checkSeries: true, forBlocking: true), page.isSeries,
+           let destination = policy.seriesPage, (try? selectedTab()) == page.address, stillActive(), isForeground() {
+            let front = try object("cwin", "indx", Descriptor(int32: 1))
+            let location = try property("pURL", of: property("cTab", of: front))
+            _ = try request(location, replacement: destination)
+            if previous?.checksSeries == true { onAttempt() }
         }
     }
 }

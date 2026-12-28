@@ -40,6 +40,8 @@ const sample=(title,path,players=[video],data=[],og='',meta={},schema='')=>{
   document.meta=meta;document.schema=schema;
   return inspect();
 };
+assert.equal(sample('Сериалы 2026','https://smotrim.ru/serials/2026',[]),true);
+assert.equal(sample('Новости','https://smotrim.ru/news/123',[]),false);
 const series={'@context':'https://schema.org','@graph':[
   {'@type':'WebPage',mainEntity:{'@type':['CreativeWork','TVEpisode']}}]};
 for (const example of [
@@ -121,6 +123,44 @@ document.data=metadata([{'@type':'VideoObject',description:'Watch S01E08 online'
 assert.equal(inspect(),true);
 document.data=[];
 assert.equal(inspect(),false,'removed JSON-LD');
+
+// Season pages can use a lazy player and SEO titles distinct from document.title.
+const anime='/catalog/item/sakura-2nd-season-2026-01-02';
+assert.equal(sample('Сакура','https://old.yummyani.me'+anime,[]),true);
+const animeTitle='Сакура 2 — смотреть аниме онлайн бесплатно на YummyAnime | Ями Аниме';
+const animeMeta={description:'Смотреть аниме Сакура 2 онлайн бесплатно с субтитрами, все серии и сезоны подряд'};
+assert.equal(sample(animeTitle,'https://old.yummyani.me'+anime,[],[],'video.tv_show',animeMeta),true);
+assert.equal(sample(animeTitle,'/opaque/1',[],[],'video.tv_show',animeMeta),true);
+assert.equal(sample('Смотреть аниме «Луна» онлайн','/film/1',[],[],'video.movie'),false);
+assert.equal(sample('Смотреть аниме «Луна» онлайн','/film/1',[video],[],'video.movie'),false);
+assert.equal(sample('Смотреть обзор сериала «Луна» онлайн','/video/1',[],[],'video.tv_show'),false);
+assert.equal(sample('Смотреть сериал «Север» онлайн','/show/1',[],[series]),true);
+assert.equal(sample('Север','/show/1',[],[series]),false);
+assert.equal(sample('Смотреть аниме Сакура онлайн',anime,[]),true);
+assert.equal(sample('Только аниме','/catalog/item/feature-film',[video]),false);
+assert.equal(sample('Обзор аниме','https://old.yummyani.me'+anime,[video]),false);
+assert.equal(sample('Смотреть аниме онлайн',anime,[video],[],'article'),false);
+for (const key of ['og:title','twitter:title']) {
+  assert.equal(sample('Плеер','/video/123',[video],[],'',{[key]:'Луна. 3-й сезон. Серия 7'}),true);
+  assert.equal(sample('Плеер','/video/123',[video],[],'',{[key]:'Трейлер. Луна. Серия 7'}),false);
+}
+assert.equal(sample('Север','/video/1',[video],[{'@type':'VideoObject',name:'Север. Сезон 3. Серия 1'}]),true);
+assert.equal(sample('Север','/video/1',[video],[{'@type':'Organization',name:'Север. Сезон 3. Серия 1'}]),false);
+assert.equal(sample('Север','/video/1',[video],[],'',{'video:series':'https://mirror.test/series/north'}),true);
+assert.equal(sample('Смотрим','https://smotrim.ru/',[video],[series]),false);
+assert.equal(sample('СМОТРИМ ГЛАВНОЕ, ВЕСТИ, ФИЛЬМЫ, СЕРИАЛЫ, ШОУ И ЭФИР РОССИЙСКИХ КАНАЛОВ',
+  'https://smotrim.ru/',[video],[{'@type':'Organization'},{'@type':'WebPage'}],'website'),false);
+assert.equal(sample('Смотреть сериалы онлайн, бесплатные многосерийные фильмы в хорошем качестве',
+  'https://smotrim.ru/serials',[]),true);
+assert.equal(sample('Сериал Ночной город (2026) — смотреть онлайн в хорошем качестве на «СМОТРИМ»',
+  'https://smotrim.ru/brand/123',[],[],'video.movie',{description:'Смотрите сериал Ночной город'}),true);
+assert.equal(sample('Сериал Ночной город 1 сезон 1 серия - смотреть онлайн в хорошем качестве на «СМОТРИМ»',
+  'https://smotrim.ru/video/456',[],[],'video.episode'),true);
+assert.equal(sample('Фильм Тихий океан (2027) — смотреть онлайн бесплатно в хорошем качестве на «СМОТРИМ»',
+  'https://smotrim.ru/brand/765',[video],[],'video.movie'),false);
+assert.equal(sample('Смотреть сериал Север онлайн','https://smotrim.ru.invalid/brand/123',[],[],'video.movie'),false);
+assert.equal(sample('Новости. Видео','https://smotrim.ru/video/123',[video],[series]),false);
+assert.equal(sample('Смотрим','https://smotrim.ru/article/123',[video],[],'',{'og:title':'Сериал Север. Серия 2'}),false);
 
 // Same document, new URL/title/player. Reinspection must not retain old signals.
 assert.equal(sample('Каталог','/'),false);
