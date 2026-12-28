@@ -96,6 +96,7 @@ jobs:
         run: |
           python -B -m unittest discover -s tests -p 'test_*proxy*.py'
           python -B -m unittest discover -s tests -p 'test_rules.py'
+          python -B -m unittest discover -s tests -p 'test_windows_warnings.py'
       - name: Create installer
         shell: pwsh
         env:

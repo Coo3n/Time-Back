@@ -180,13 +180,13 @@ final class Focus: ObservableObject {
                 if legacy.status == .enabled || legacy.status == .requiresApproval { try? await legacy.unregister() }
                 let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
                 let previousBuild = UserDefaults.standard.string(forKey: "agentBuild")
-                let replacingAgent = backgroundReady && (runningBuild ?? previousBuild) != build
                 if !force && service.status == .enabled {
                     // Keep a healthy older helper running while macOS updates the
                     // registered bundle's signature. On wake allow a fresh sample.
-                    for _ in 0..<(replacingAgent ? 32 : 3) {
+                    let updating = backgroundReady && (runningBuild ?? previousBuild) != build
+                    for _ in 0..<(updating ? 32 : 3) {
                         if backgroundReady && (runningBuild ?? previousBuild) == build { return }
-                        if replacingAgent && !backgroundReady { break }
+                        if updating && !backgroundReady { break }
                         try await Task.sleep(nanoseconds: 1_000_000_000)
                         tick()
                     }
@@ -210,15 +210,10 @@ final class Focus: ObservableObject {
                     // Repeated launches while macOS still has the old signature
                     // cached can produce several identical crash reports.
                     for (attempt, seconds) in [30, 10].enumerated() {
-                        for elapsed in 1...seconds {
+                        for _ in 0..<seconds {
                             try await Task.sleep(nanoseconds: 1_000_000_000)
                             tick()
                             if service.status == .requiresApproval { return }
-                            // After a bundle swap, retry a silent registration before
-                            // launchd repeats the rejected launch. A healthy agent
-                            // starting its proxy still gets the full warm-up period.
-                            if replacingAgent && attempt == 0 && elapsed == 4 && !backgroundReady &&
-                               service.status == .enabled { break }
                             if backgroundReady && runningBuild == build && proxyReady &&
                                Date().timeIntervalSince1970 - lastHeartbeat < 5 {
                                 UserDefaults.standard.set(build, forKey: "agentBuild")
