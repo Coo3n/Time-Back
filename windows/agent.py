@@ -4,8 +4,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from datetime import datetime
 import time
 from windows.core import read, save, blocked, normalize_boot, atomic_json
-from windows.platform_win import RULES, STATUS, DATA, boot_id, single_instance, close_blocked_apps, foreground_activity
+from windows.platform_win import RULES, STATUS, DATA, boot_id, single_instance, check_apps, foreground_activity
+from windows.closing_warning import WarningStages, countdowns
+from windows.warning_panel import WarningPanel
 from shared.worker import UsageRuntime
+
+
+def enforce(rules, usage, now):
+    targets = [p for p in rules['apps'] if blocked(rules, 'app:' + p, now, usage['seconds'].get('app:' + p, 0))]
+    remaining = countdowns(rules, usage, now)
+    observe = [p for p in rules['apps'] if 'app:' + p in remaining]
+    if not targets and not observe:
+        return [], remaining
+    waiting, running = check_apps(targets, observe)
+    for path in observe:
+        if path not in running:
+            del remaining['app:' + path]
+    return waiting, remaining
 
 
 def main():
@@ -18,20 +33,37 @@ def main():
     if normalized != original or not RULES.exists():
         save(RULES, normalized)
     runtime = UsageRuntime(RULES)
+    warnings = WarningStages()
+    panel = None
     while True:
+        started = time.monotonic()
         activity = foreground_activity(runtime.rules.get('apps', []))
         usage = runtime.tick(activity)
         error = usage.get('error')
+        remaining = {}
         try:
-            r = runtime.rules
-            targets = [p for p in r['apps'] if blocked(r, 'app:' + p, used_seconds=usage['seconds'].get('app:' + p, 0))]
-            waiting = close_blocked_apps(targets) if targets else []
+            waiting, remaining = enforce(runtime.rules, usage, datetime.now())
             if waiting:
                 error = 'Ожидают закрытия: ' + ', '.join(waiting)
         except OSError as issue:
             error = str(issue)
+        groups = warnings.update(remaining, started)
+        try:
+            if groups:
+                if panel is None:
+                    panel = WarningPanel()
+                panel.update(groups)
+            elif panel is not None:
+                panel.close()
+                panel = None
+        except Exception:
+            # A failed notification must not interrupt the proxy or app rules.
+            if panel is not None:
+                panel.close()
+                panel = None
+            error = error or 'Не удалось показать предупреждение о блокировке.'
         atomic_json(STATUS, dict(updated=time.time(), proxyRunning=runtime.proxy is not None, error=error, boot=boot))
-        time.sleep(1)
+        time.sleep(max(0, 1 - (time.monotonic() - started)))
 
 
 if __name__ == '__main__':

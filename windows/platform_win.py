@@ -43,7 +43,7 @@ def single_instance():
     return handle, ctypes.get_last_error() != 183
 
 
-def close_blocked_apps(paths):
+def check_apps(paths, observe):
     """Match the executable, including a Steam game's real exe, and request WM_CLOSE."""
     user = ctypes.WinDLL('user32', use_last_error=True)
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -58,7 +58,9 @@ def close_blocked_apps(paths):
     kernel.CloseHandle.argtypes = [w.HANDLE]
     targets = {os.path.normcase(os.path.abspath(p)) for p in paths}
     folders = [p for p in targets if os.path.isdir(p)]
-    waiting = set()
+    running, waiting = set(), set()
+    watched = {os.path.normcase(os.path.abspath(p)): p for p in observe}
+    watched_folders = [p for p in watched if os.path.isdir(p)]
 
     @callback_type
     def visit(hwnd, _):
@@ -75,6 +77,11 @@ def close_blocked_apps(paths):
                 name = ctypes.create_unicode_buffer(size.value)
                 if kernel.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
                     actual = os.path.normcase(os.path.abspath(name.value))
+                    if actual in watched:
+                        running.add(watched[actual])
+                    for folder in watched_folders:
+                        if actual.startswith(folder.rstrip('\\/') + os.sep):
+                            running.add(watched[folder])
                     matches_folder = any(actual.startswith(p.rstrip('\\/') + os.sep) for p in folders)
                     if actual in targets or matches_folder:
                         user.PostMessageW(hwnd, 0x0010, 0, 0)
@@ -84,7 +91,7 @@ def close_blocked_apps(paths):
         return True
 
     user.EnumWindows(visit, 0)
-    return sorted(waiting)
+    return sorted(waiting), running
 
 
 def foreground_activity(paths):

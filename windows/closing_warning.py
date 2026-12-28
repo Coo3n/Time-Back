@@ -1,0 +1,107 @@
+"""Forecast transitions using the same clock, schedule and usage as enforcement."""
+from datetime import datetime, timedelta
+from math import ceil
+from pathlib import PureWindowsPath
+
+from shared.policy import allowed_by_schedule, effective
+from windows.core import SERIES_KEY
+
+STAGES = (60, 300, 900, 1800)
+
+
+def countdowns(rules, usage, now):
+    if not rules.get('enabled'):
+        return {}
+    stamp = now.timestamp()
+    start = max(stamp, rules.get('pauseUntil') or 0)
+    horizon = stamp + STAGES[-1]
+    if start > horizon:
+        return {}
+    midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    keys = ['app:' + path for path in rules['apps']] + ['domain:' + host for host in rules['domains']]
+    if rules.get('series'):
+        keys.append(SERIES_KEY)
+    active = set(usage.get('active', []))
+    schedules = rules.get('schedules') or {}
+    deadlines, result = {}, {}
+    # Only the end of a pause or a minute boundary can change schedule access.
+    # Check the combined slots once per schedule, even for hundreds of sites.
+    current = datetime.fromtimestamp(start)
+    offset = current.hour * 60 + current.minute
+    dst_jump = datetime.fromtimestamp(horizon) != now + timedelta(seconds=STAGES[-1])
+    first_minute = int(start // 60) * 60
+    for key in keys:
+        setting = effective(rules, key)
+        group = key if key in schedules else None
+        if group not in deadlines:
+            deadline = float('inf')
+            if not allowed_by_schedule(setting, current):
+                deadline = start
+            elif setting['scheduleEnabled']:
+                # Usually we can skip straight to a slot boundary. A DST jump
+                # may cross one without visiting its wall time.
+                if dst_jump:
+                    offsets = range(1, STAGES[-1] // 60 + 1)
+                else:
+                    boundary = 'start' if setting['scheduleMode'] == 'block' else 'end'
+                    offsets = set()
+                    for slot in (setting, *setting['extraSlots']):
+                        hour, minute = map(int, slot[boundary].split(':'))
+                        offsets.add((hour * 60 + minute - offset) % 1440)
+                for minutes in offsets:
+                    t = first_minute + minutes * 60
+                    if start < t <= horizon and not allowed_by_schedule(setting, datetime.fromtimestamp(t)):
+                        deadline = min(deadline, t)
+            deadlines[group] = deadline
+        end = deadlines[group]
+        limit = setting['limitMinutes'] * 60
+        if limit:
+            used = usage['seconds'].get(key, 0)
+            if key in active or used >= limit:
+                due = max(start, stamp + limit - used)
+                if due < midnight:
+                    end = min(end, due)
+                elif key in active:
+                    end = min(end, max(start, midnight + limit))
+        if stamp < end <= horizon:
+            result[key] = ceil(end - stamp)
+    return result
+
+
+def label(keys):
+    if len(keys) > 1:
+        apps = any(k.startswith('app:') for k in keys)
+        sites = any(k.startswith('domain:') for k in keys)
+        if apps and sites:
+            return 'Сайты и приложения'
+        if SERIES_KEY in keys:
+            return 'Сериалы и приложения' if apps else 'Сайты и сериалы'
+        return 'Приложения' if apps else 'Сайты'
+    key = keys[0]
+    if key == SERIES_KEY:
+        return 'Сериалы'
+    if key.startswith('app:'):
+        return PureWindowsPath(key[4:]).stem
+    return 'Все сайты' if key == 'domain:*' else key[7:]
+
+
+class WarningStages:
+    def __init__(self):
+        self.seen = {}
+        self.until = {}
+
+    def update(self, remaining, now):
+        for key in self.seen.keys() - remaining.keys():
+            self.seen.pop(key)
+            self.until.pop(key, None)
+        for key, left in remaining.items():
+            stage = next(t for t in STAGES if left <= t)
+            if stage < self.seen.get(key, STAGES[-1] + 1):
+                self.seen[key] = stage
+                self.until[key] = now + 10 if left > 60 else now
+        # A later reminder must never hide an already running last minute.
+        timer = min((left for left in remaining.values() if left <= 60), default=None)
+        preview = min((left for key, left in remaining.items()
+                       if left > 60 and self.until[key] > now), default=None)
+        return [(label([k for k, left in remaining.items() if left == seconds]), seconds)
+                for seconds in (timer, preview) if seconds is not None]

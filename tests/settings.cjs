@@ -79,6 +79,20 @@ async function check(browser, platform) {
     assert.equal(await el('.chrome button:visible').count(),2);
   }
   await picture('home');
+  // A single desktop warning must not add an identical timer to every site.
+  await p.evaluate(async()=>{
+    fixture.rules.apps=['game','editor'];
+    fixture.rules.domains=Array.from({length:200},(_,i)=>'site'+i+'.test');
+    fixture.systemSites.countdowns=Object.fromEntries(fixture.rules.domains.map(d=>['domain:'+d,60]));
+    Object.assign(fixture.systemSites.countdowns,{'app:game':60,'app:editor':900});
+    await refresh();
+  });
+  assert.deepEqual(await el('.today-status:visible').allTextContents(),['До закрытия 01:00']);
+  await p.evaluate(async()=>{
+    fixture.rules.apps=[];fixture.rules.domains=['youtube.com'];
+    delete fixture.systemSites.countdowns;
+    await refresh();
+  });
   await minimize.click();await close.click();
   assert.deepEqual(await p.evaluate(()=>calls),['minimize','close']);
   await gear.click();await menu.waitFor();
@@ -105,6 +119,11 @@ async function check(browser, platform) {
   }
   assert.doesNotMatch(await menu.innerText(),/Включить без закрепления|Выключить ограничения|До закрытия/);
   await picture('settings');
+  const reminders=menu.locator('.service-details');
+  await reminders.locator('summary').click();
+  assert.match(await reminders.innerText(),/30, 15, 5 и 1 минуту.*Всю последнюю минуту.*таймер/);
+  await picture('warnings');
+  await reminders.locator('summary').click();
   await row('summary').hover();
   await p.waitForFunction(()=>+getComputedStyle(document.querySelector('[data-connection=summary]'),'::after').opacity>0);
   await p.mouse.down();

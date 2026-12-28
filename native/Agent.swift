@@ -40,7 +40,7 @@ func tick() {
     let usageData = try? Data(contentsOf: folder.appendingPathComponent("usage-state.json"))
     let usage = usageData.flatMap { try? JSONDecoder().decode(UsageState.self, from: $0) }
     let used = usage?.secondsForDay(now) ?? [:]
-    var countdowns = [String: Int](), names = [String: String]()
+    var runningNames = [String: String]()
     let running = NSWorkspace.shared.runningApplications
     var currentRules: Rules?
     var blockedPIDs = Set<pid_t>()
@@ -61,10 +61,7 @@ func tick() {
             let key = "app:" + id
             if !rules.closed(at: now, target: key, usedSeconds: used[key] ?? 0) {
                 attempts[app.processIdentifier] = nil
-                if let left = rules.secondsToClose(key, at: now, used: used[key] ?? 0, active: usage?.active?.contains(key) == true) {
-                    countdowns[key] = left
-                    names[key] = app.localizedName ?? id
-                }
+                runningNames[key] = app.localizedName ?? id
                 continue
             }
             blockedPIDs.insert(app.processIdentifier)
@@ -90,7 +87,8 @@ func tick() {
             try? data.write(to: folder.appendingPathComponent("activity.json"), options: .atomic)
         }
     }
-    closingWarning.update(countdowns, names: names, now: now)
+    let warnings = WarningTargets(rules: currentRules, now: now, running: runningNames, used: used, usage: usage)
+    closingWarning.update(warnings.remaining, names: warnings.names, now: now)
     if proxy?.isRunning != true, now.timeIntervalSince(proxyAttempt) > 10 {
         proxyAttempt = now
         if let python = try? BundledPython.executable(in: resources) {
@@ -123,7 +121,7 @@ func tick() {
         }
     }
     let browserStatus = browserGuard.update(rules: currentRules, used: used, now: now, apps: running)
-    let status = AgentStatus(updated: now.timeIntervalSince1970, proxyRunning: proxy?.isRunning == true && usage?.proxyReady(at: Date()) == true, error: latestError, browserStatus: browserStatus, countdowns: countdowns, build: hostBuild)
+    let status = AgentStatus(updated: now.timeIntervalSince1970, proxyRunning: proxy?.isRunning == true && usage?.proxyReady(at: Date()) == true, error: latestError, browserStatus: browserStatus, countdowns: warnings.appCountdowns, build: hostBuild)
     try? JSONEncoder().encode(status).write(to: statusFile, options: .atomic)
 }
 

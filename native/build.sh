@@ -38,7 +38,7 @@ swiftc -parse-as-library -target "$arch-apple-macos14.0" -O -module-cache-path "
 swiftc -parse-as-library -target "$arch-apple-macos14.0" -O -module-cache-path "$scratch/cache" native/SystemProxyPolicy.swift native/RuntimeProxy.swift native/NetworkControl.swift native/NetworkDaemon.swift -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$PWD/native/NetworkInfo.plist" -o "$bundle/MacOS/TimeBackNetwork"
 cp native/local.timeback.network.plist "$bundle/Library/LaunchDaemons/"
 cp native/Agent.swift "$scratch/main.swift"
-swiftc -target "$arch-apple-macos14.0" -O -module-cache-path "$scratch/cache" native/BundledPython.swift native/Policy.swift native/AttemptLog.swift native/ClosingWarning.swift native/SeriesDetector.swift native/BrowserGuard.swift native/BrowserActivity.swift native/SafariAgentSnapshot.swift browser/safari/native/SafariPulse.swift browser/safari/native/SafariGroupBridge.swift "$scratch/main.swift" -o "$agent/Contents/MacOS/TimeBackAgent"
+swiftc -target "$arch-apple-macos14.0" -O -module-cache-path "$scratch/cache" native/BundledPython.swift native/Policy.swift native/AttemptLog.swift native/ClosingWarning.swift native/WarningTargets.swift native/SeriesDetector.swift native/BrowserGuard.swift native/BrowserActivity.swift native/SafariAgentSnapshot.swift browser/safari/native/SafariPulse.swift browser/safari/native/SafariGroupBridge.swift "$scratch/main.swift" -o "$agent/Contents/MacOS/TimeBackAgent"
 cp assets/TimeBack.icns "$bundle/Resources/FocusWindow.icns"
 cp native/local.focuswindow.agent.plist native/local.timeback.agent.plist "$bundle/Library/LaunchAgents/"
 # Only runtime files belong in the app. Safari's optional extension has its own build.

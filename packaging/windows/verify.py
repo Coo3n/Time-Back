@@ -18,6 +18,14 @@ assert Path(Image.__file__).resolve().is_relative_to(runtime)
 assert (Path(webview.__file__).parent / 'lib/runtimes/win-x64/native/WebView2Loader.dll').is_file()
 for file in ('windows/app.pyw', 'windows/agent.py', 'browser/host.py', 'browser/install_browser.py'):
     runpy.run_path(str(app / file), run_name='_timeback_check')
+# Exercise the non-activating layered window without ever showing it.
+from windows.warning_panel import WarningPanel
+panel = WarningPanel()
+try:
+    panel.draw([('Сайты и приложения', 60), ('Сериалы', 300)])
+    panel.draw([('Time Back', 1)])
+finally:
+    panel.close()
 assert (app / 'desktop/index.html').is_file()
 assert (app / 'assets/TimeBack.ico').is_file()
 assert (app / 'browser/extension/manifest.json').is_file()

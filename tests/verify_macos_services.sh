@@ -18,3 +18,5 @@ verify NetworkControl native/NetworkControl.swift
 verify NetworkHealth native/NetworkControl.swift
 verify NetworkUpgrade native/NetworkControl.swift native/NetworkService.swift
 verify AttemptLog native/AttemptLog.swift
+verify Slot native/Policy.swift native/ClosingWarning.swift native/SeriesDetector.swift native/BrowserGuard.swift
+verify WarningTargets native/Policy.swift native/ClosingWarning.swift native/WarningTargets.swift

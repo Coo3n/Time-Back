@@ -267,7 +267,13 @@ function seriesIssue(){
  if(statuses.some(v=>['failed','unavailable','waiting','unprotected','unsupported'].includes(v)))return 'Проверь браузеры';
  return statuses.includes('checking')?'Проверяю доступ…':'';
 }
-function statusFor(key){
+// A shared site schedule can have hundreds of entries. Keep the inline
+// countdown for running apps only, separate from the desktop notifications.
+function appCountdown(key){
+ const left=key.startsWith('app:')&&state.systemSites?.countdowns?.[key];
+ return left>0&&left<=300?left:0;
+}
+function statusFor(key,left=appCountdown(key)){
  const s=effective(key),site=key.startsWith('domain:');
  if(!state.rules.enabled)return 'Выключено';
  if((state.rules.pauseUntil||0)>Date.now()/1000)return 'Экстренная пауза';
@@ -275,8 +281,7 @@ function statusFor(key){
  if(!state.backgroundReady||s.limitMinutes&&!counterReady())return 'Нет связи';
  if(key===seriesKey){const issue=seriesIssue();if(issue)return issue}
  if(!s.limitMinutes&&site){const issue=siteEnforcementIssue();if(issue)return issue}
- const left=state.systemSites?.countdowns?.[key];
- if(left>0)return 'До закрытия '+formatRemaining(left);
+ if(left)return 'До закрытия '+formatRemaining(left);
  if(!scheduleAllows(s))return 'Блокировка по расписанию';
  if(!s.limitMinutes)return s.scheduleEnabled?'По расписанию':'Без ограничений';
  if(remaining(key)===0)return 'Лимит исчерпан';
@@ -437,10 +442,10 @@ function renderHome(){
   }
  }
  for(const [key,n] of todayRows){
-  const s=effective(key),label=statusFor(key);
+  const s=effective(key),left=appCountdown(key),label=statusFor(key,left);
   const inherited=!r.schedules?.[key],scope=inherited?'Общие правила':'Личные правила';
   n.row.classList.toggle('inherited',inherited);
-  n.status.hidden=key!==seriesKey&&!state.systemSites?.countdowns?.[key]&&(!s.limitMinutes||['Выключено','По расписанию','Блокировка по расписанию','На паузе'].includes(label));
+  n.status.hidden=key!==seriesKey&&!left&&(!s.limitMinutes||['Выключено','По расписанию','Блокировка по расписанию','На паузе'].includes(label));
   const kind={'Звук в фоне':'audio','Активная вкладка':'play','Активно':'play'}[label]||'';
   if(n.status.dataset.kind!==kind){
    n.status.dataset.kind=kind;n.row.classList.toggle('counting',!!kind);
@@ -1265,11 +1270,9 @@ function showSettings(){
  const service=settingsPart(p,'service-status','','div');
  const health=settingsPart(service,'service-line','','span');
  health.dataset.connection='service';health.setAttribute('role','status');
- if(mac){
-  const info=settingsPart(service,'service-details','','details');
-  settingsPart(info,'','Предупреждения','summary');
-  settingsPart(info,'settings-note','Напомним за 5 минут и за минуту до закрытия. Последние 10 секунд покажем отсчёт.');
- }
+ const info=settingsPart(service,'service-details','','details');
+ settingsPart(info,'','Предупреждения','summary');
+ settingsPart(info,'settings-note','Напомним за 30, 15, 5 и 1 минуту до блокировки. Всю последнюю минуту будет виден таймер.');
  const issue=settingsPart(p,'settings-note service-error','','div');
  const restart=button('Перезапустить службу','secondary wide');
  restart.dataset.connection='apps';p.append(restart);
