@@ -38,6 +38,13 @@
 #home #lockHint {padding-bottom:8px}
 #home .home-actions {padding-top:7px}
 #home .power-actions {gap:10px}
+#home .power-actions:has(#emergency:not([hidden])) #lockAll {height:46px;width:46px}
+#home #emergency {flex:1}
+#lockAll.has-changes .lock-copy::before {
+  content:"";position:absolute;top:8px;right:9px;width:7px;height:7px;
+  background:var(--enabled);border:2px solid var(--raised);border-radius:50%
+}
+#home .today-row.has-changes .chevron,.row-remove.has-changes {color:var(--enabled)}
 #home:has(#homeNotice:not([hidden])) .home-actions {padding-top:4px}
 
 /* Anchored choice menus. */
@@ -86,7 +93,7 @@
 #list .bottom-actions .preset-trigger {flex-basis:122px}
 #presets>.head {margin-bottom:4px}
 #presets .presets-intro {margin-bottom:9px;font-size:13px;line-height:19px}
-#presets .preset-row {min-height:54px;padding:7px 4px;gap:11px}
+#presets .preset-row {min-height:43px;padding:3px 4px;gap:11px}
 #presets .preset-row::before {left:49px}
 .preset-copy strong {font-size:14px;line-height:18px;font-weight:560}
 .preset-copy {gap:2px}
@@ -104,26 +111,27 @@
 }
 .site-picker .site-address .primary {flex:none;min-width:94px;height:40px;padding:0 12px;font-size:13px;border-radius:11px}
 .device .site-picker .field-error {color:var(--danger);line-height:17px;margin:8px 0 0;overflow-wrap:anywhere;max-height:68px;overflow:auto}
-.site-picker #siteCategoryTitle {margin:16px 0 5px;line-height:20px;font-size:15px;letter-spacing:-.15px;font-weight:600}
-.site-picker .site-categories {padding:0 5px;margin-inline:-5px}
+.site-picker .site-categories h3 {margin:15px 5px 5px;line-height:20px;font-size:15px;letter-spacing:-.15px;font-weight:600}
+.site-picker .site-categories {padding:0 5px;margin:6px -5px 0}
 .device .site-categories .preset-row {min-height:47px;padding:5px 5px;gap:11px;margin:0;border-radius:10px}
 .device .site-categories .preset-row+.preset-row::before {left:48px;right:5px}
 .device .site-categories .preset-mark {height:32px;width:32px}
 .site-categories .preset-copy {gap:1px}
 .site-categories .preset-copy>span {line-height:15px}
-.device .site-categories .series-choice {background:transparent}
-.device .site-categories .series-choice .preset-mark {background:#a9c7ff25;color:var(--action)}
-.device .series-choice.existing .preset-copy>span {color:var(--enabled)}
-.device .series-choice.existing .preset-chevron {width:15px;height:15px}
+.device .site-categories .category-choice {background:transparent}
+.device .site-categories .category-choice .preset-mark {background:#a9c7ff25;color:var(--action)}
+.device .category-choice.existing .preset-copy>span {color:var(--enabled)}
+.device .category-choice.existing .preset-chevron {width:15px;height:15px}
 
 /* Category picker. Keep its title and action bar aligned with the list. */
 .device .overlay.preset-panel {padding:17px var(--inset) 18px;scrollbar-gutter:auto}
 .preset-panel h3 {font-size:19px;margin-bottom:16px}
-.preset-panel .series-choice {padding:12px;gap:11px;margin-bottom:17px;border-radius:14px}
-.preset-panel .series-choice+.connection-intro {margin:0 0 8px;line-height:17px;font-size:13px}
+.device .preset-panel .category-choice {min-height:49px;padding:7px 11px;gap:11px;margin-bottom:8px;border-radius:12px}
+.device .preset-panel .category-choice::before {display:none}
+.preset-panel .category-choice+.connection-intro {margin:0 0 8px;line-height:17px;font-size:13px}
 .preset-panel[data-kind=cinema] h3:has(+.connection-intro) {margin-bottom:8px}
 .preset-panel[data-kind=cinema] h3+.connection-intro {margin-bottom:12px;line-height:18px;font-size:13px}
-.device .preset-panel[data-kind=cinema]:not(:has(.series-choice)) .choice {min-height:37px;padding-block:8px}
+.device .preset-panel[data-kind=cinema]:not(:has(.category-choice)) .choice {min-height:37px;padding-block:8px}
 .preset-panel .items {padding:0}
 .device .preset-panel .choice {
   min-height:42px;gap:12px;padding:9px 13px;font-size:14px;line-height:19px;
@@ -153,6 +161,12 @@
   scrollbar-gutter:auto
 }
 #editor #editorLockNotice {margin:3px 0 4px;line-height:17px}
+#pendingRule:not([hidden]) {
+  display:flex;align-items:center;justify-content:space-between;gap:4px;
+  padding:4px 4px 4px 10px;margin-bottom:10px;font-size:13px;border-radius:12px;background:var(--panel)
+}
+#pendingSummary {white-space:pre-line;line-height:18px}
+#cancelRule,.change-row .header-link {padding:9px;font-size:13px;flex:none}
 #editor .hint {line-height:17px}
 #editor #editorScope {margin-bottom:11px}
 #editor .slot {margin-bottom:12px;border-radius:14px}

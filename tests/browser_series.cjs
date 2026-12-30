@@ -110,6 +110,9 @@ assert.equal(sample('Север','/1',[embed],[{'@type':'WebPage',mainEntity:{'@
 assert.equal(sample('Север','/1',[video],[{'@type':'Organization',description:'Смотреть сериал онлайн'}]),false);
 const seasonPlayer = {...embed,getAttribute:()=>'/embed/season/7'};
 assert.equal(sample('Север','/opaque',[seasonPlayer],[],'',{description:'Смотрите онлайн в HD'}),true);
+assert.equal(sample('Север | Аниме','/opaque',[seasonPlayer]),true);
+assert.equal(sample('Север | Аниме','/opaque',[embed]),false);
+assert.equal(sample('Обзор аниме','/opaque',[seasonPlayer]),false);
 assert.equal(sample('Север','/opaque',[embed],[],'',{description:'Смотрите онлайн в HD'}),false);
 assert.equal(sample('Обзор','/opaque',[seasonPlayer],[],'',{description:'Смотрите онлайн в HD'}),false);
 assert.equal(sample('Сериалы онлайн бесплатно','/',[embed]),false);
@@ -179,4 +182,61 @@ redirect=undefined;
 assert.equal(inspect('https://other.test/blocked.html'),true);
 assert.equal(redirect,undefined);
 assert.equal(sample('Каталог','/'),false);
+function classify(categories=['series', 'movies', 'shorts'], redirects) {
+  let result;
+  handler({type:'timeback-media',categories,redirects},{id:'fixture'},value=>{result=value});
+  return result;
+}
+const film = {'@type':'Movie',name:'Океан'};
+const movieDescription = {description:'Смотреть фильм Океан онлайн полностью в хорошем качестве'};
+for (const example of [
+  ['Океан', '/play/41', [{...video,duration:5400}], [film]],
+  ['Океан', '/item/41', [embed], [], 'video.movie', movieDescription],
+  ['Океан — фильм смотреть онлайн', 'https://smotrim.ru/brand/76503', [], [], 'video.movie'],
+  ['Смотреть аниме «Луна» онлайн','/film/1',[video],[],'video.movie'],
+  ['Новый фильм Океан — смотреть онлайн в HD', '/player/4', [embed]],
+]) {
+  sample(...example);
+  assert.equal(classify(), 'movies', example[0]);
+  assert.equal(classify(['series']), false);
+  assert.equal(classify(['shorts']), false);
+}
+for (const example of [
+  ['Трейлер фильма смотреть онлайн', '/film/4', [video], [film]],
+  ['Отзывы', '/review/4', [video], [film]],
+  ['Океан', '/play/41', [video], [film]],
+  ['Океан', 'https://www.imdb.com/title/tt12345/', [{...video,duration:5400}], [film]],
+  ['Океан', '/film/4', [{...embed,getAttribute:()=>'/embed/trailer/1'}], [film], '', movieDescription],
+  ['Фильм Океан', '/item/4', [], [film]],
+  ['Смотреть фильмы и сериалы онлайн бесплатно','/',[video]],
+  ['Урок монтажа. Фильм смотреть онлайн','/courses/2',[video],[film]],
+  ['Новости кино', '/watch/41',[video], [film]],
+  ['Смотреть подборку фильмов','/movies/3',[video],[{'@type':'ItemList'}]],
+  ['Вести', 'https://smotrim.ru/video/42',[video],[],'video.movie'],
+  ['Смотреть обычный ролик','https://youtube.com/watch?v=abc',[video],[film]],
+  ['Обзор фильма','/watch/41',[video],[film]],
+  ['Смотреть аниме онлайн','/video/1',[embed],[],'video.movie']
+]) {
+  sample(...example);
+  assert.equal(classify(), false, example[0]);
+}
+sample('Драма 2 сезон 1 серия смотреть онлайн','/film/12',[video],[],'video.movie');
+assert.equal(classify(),'series');
+assert.equal(classify(['movies']),false);
+for (const address of ['youtube.com/shorts/123','m.youtube.com/shorts','instagram.com/reels/42',
+  'www.instagram.com/user/reel/45','vk.com/clip-12_34','vk.ru/clips','vkvideo.ru/clips-11',
+  'www.tiktok.com/','tiktok.com/@author/video/123','tiktok.com/foryou']) {
+  sample('Видео', 'https://'+address, []);
+  assert.equal(classify(), 'shorts', address);
+  assert.equal(classify(['series','movies']), false);
+}
+redirect = null;
+classify(['shorts'],{shorts:blocked});
+assert.equal(redirect,blocked);
+for (const address of ['youtube.com/watch?v=shorts','youtube.com/results?search_query=/shorts/1',
+  'youtube.com.evil.test/shorts/1','instagram.com/direct/inbox','vk.com/video123','vk.ru/im',
+  'tiktok.com/messages','tiktok.com/@author','tiktok.com/login','example.org/shorts/1']) {
+  sample('Видео','https://'+address,[]);
+  assert.equal(classify(),false,address);
+}
 console.log('PASS: series and SEO evidence, review/search/catalogue negatives, lazy SPA and safe redirect');

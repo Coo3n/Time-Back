@@ -9,7 +9,7 @@ import os
 import threading
 import time
 from mac.focus import Proxy, Rule
-from shared.policy import closed, target_for_host, validate_window
+from shared.policy import closed, target_for_host, validate_window, MEDIA_CATEGORIES
 from shared.blocked import notice
 from shared.usage import UsageStore, activity_reasons, fresh
 
@@ -131,7 +131,8 @@ class UsageRuntime:
                              browser=live.get('browser'), tabStatus=live.get('tabStatus'),
                              tabAccess=live.get('tabAccess', {}), agentLive=bool(live),
                              browsers=sorted({p.get('browser', '') for p in pulses}),
-                             seriesBrowsers=sorted({p['browser'] for p in pulses if p.get('seriesSupported') is True}),
+                             **{c + 'Browsers': sorted({p['browser'] for p in pulses if p.get(c + 'Supported') is True})
+                                for c in MEDIA_CATEGORIES},
                              audioBrowsers=sorted({p['browser'] for p in pulses if p.get('audioSupported') is True}),
                              proxyRunning=self.proxy is not None, error=error)
         atomic_json(self.folder / 'usage-state.json', self.snapshot)

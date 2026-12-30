@@ -32,6 +32,8 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
         "cinema": ["kinopoisk.ru", "ivi.ru", "okko.tv", "wink.ru", "more.tv", "start.ru", "premier.one", "kion.ru", "amediateka.ru", "netflix.com"],
         "shorts": ["tiktok.com", "youtube.com", "instagram.com"],
         "social": ["instagram.com", "reddit.com", "x.com", "vk.com"],
+        "gaming": ["poki.com", "crazygames.com", "roblox.com", "itch.io", "games.mail.ru", "yandexgames.com"],
+        "streams": ["twitch.tv", "kick.com", "trovo.live", "goodgame.ru"],
         "news": ["reddit.com", "x.com", "dzen.ru", "pikabu.ru"],
         "shopping": ["ozon.ru", "wildberries.ru", "avito.ru", "aliexpress.com", "aliexpress.ru"], "all": ["*"]]
 
@@ -125,10 +127,10 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
     func fail(_ message: String) -> NSError { NSError(domain: "TimeBack", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     func guardEditable() throws {
         focus.tick()
-        if focus.locked { throw fail("Правила закреплены до перезагрузки") }
+        if focus.locked { throw fail("Сначала сними закрепление правил") }
     }
     func known(_ key: String) -> Bool {
-        key == "common" || (key == Rules.seriesKey && focus.rules.series == true) || focus.hasResource(key)
+        key == "common" || (key.hasPrefix("category:") && focus.rules.categoryKeys.contains(key)) || focus.hasResource(key)
     }
     func apply(_ next: Rules) throws {
         focus.update(next)
@@ -145,7 +147,7 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
         var keys: [String] {
             proposed.apps.dropFirst(base.apps.count).map { "app:" + $0 } +
             proposed.domains.dropFirst(base.domains.count).map { "domain:" + $0 } +
-            (base.series != true && proposed.series == true ? [Rules.seriesKey] : [])
+            proposed.categoryKeys.filter { !base.categoryKeys.contains($0) }
         }
     }
     private var pending: Addition?
@@ -153,12 +155,12 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
     private func prepare(_ next: Rules, apps: [Focus.AppChoice] = []) throws -> [String: Any] {
         let draft = Addition(base: focus.rules, proposed: next, apps: apps)
         guard !draft.keys.isEmpty else { throw fail("Всё выбранное уже есть в списке") }
-        // A new series rule may receive its only restriction at commit time.
-        // Its proposed state comes from addSeries, not from WebKit.
-        guard draft.keys == [Rules.seriesKey] || focus.rules.permitsAdditions(next) else { throw fail("Сайт уже входит в закреплённое правило") }
+        // A newly selected category may receive its only restriction at commit time.
+        let category = draft.keys.count == 1 && Rules.categoryNames[draft.keys[0]] != nil
+        guard category || focus.rules.permitsAdditions(next) else { throw fail("Сайт уже входит в закреплённое правило") }
         pending = draft
         var names = [String: String]()
-        if draft.keys.contains(Rules.seriesKey) { names[Rules.seriesKey] = "Сериалы" }
+        if category { names[draft.keys[0]] = Rules.categoryNames[draft.keys[0]] }
         for app in apps { names["app:" + app.id] = app.name }
         return ["draft": ["id": draft.id, "keys": draft.keys, "names": names] as [String: Any]]
     }
@@ -239,11 +241,8 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
             NetworkService.openApproval()
             return ["ok":true]
         case "vpnGuard":
-            try guardEditable()
             guard let enabled = payload["enabled"] as? Bool else { throw fail("Проверь настройку защиты") }
-            var next = focus.rules
-            next.vpnGuard = enabled
-            try apply(next)
+            guard focus.setVPNGuard(enabled) else { throw fail(focus.message) }
         case "requestSafariAccess":
             guard focus.backgroundReady else { throw fail("Сначала запусти фоновую службу.") }
             guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").isEmpty
@@ -260,45 +259,39 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
             next.enabled = payload["enabled"] as? Bool ?? !next.enabled
             if next != focus.rules {
                 try apply(next)
-                if !next.enabled { AttemptLog(folder: folder).record(.off) }
+                if !next.enabled && !focus.preview { AttemptLog(folder: folder).record(.off) }
             }
-        case "lock":
-            focus.lock(); if !focus.locked { throw fail(focus.message) }
+        case "lock", "persistLock":
+            let upgrade = action == "persistLock"
+            guard focus.locked == upgrade, focus.rules.persistentLock != true else { throw fail("Состояние замка изменилось.") }
+            focus.lock(persistExisting: upgrade)
+            guard focus.locked, focus.rules.persistentLock == true else { throw fail(focus.message) }
+        case "unlock":
+            guard focus.edit(.unlock, key: "unlock") else { throw fail(focus.message) }
+        case "cancelChange":
+            guard let key = payload["key"] as? String else { throw fail("Неизвестный элемент") }
+            guard focus.cancelChange(key) else { throw fail(focus.message) }
         case "emergency":
-            guard focus.emergencyAvailable && focus.locked else { throw fail("Пауза сегодня уже использована") }
+            guard focus.emergencyAvailable else { throw fail("Пауза доступна раз в 24 часа при закреплении") }
             focus.emergency()
             guard focus.rules.paused(at: focus.now) else { throw fail("Не удалось включить паузу") }
-            AttemptLog(folder: folder).record(.pause)
+            if !focus.preview { AttemptLog(folder: folder).record(.pause) }
         case "saveTarget":
-            try guardEditable()
             guard let key = payload["key"] as? String, known(key), let value = payload["window"] as? [String: Any] else { throw fail("Некорректное правило") }
             let window = try JSONDecoder().decode(AccessWindow.self, from: JSONSerialization.data(withJSONObject: value))
-            guard window.canReplace(focus.rules.window(for: key)) else { throw fail("Проверь время, дни и лимит") }
-            var next = focus.rules
-            if key == "common" {
-                next.start = window.start; next.end = window.end; next.days = window.days
-                next.scheduleEnabled = window.scheduleEnabled; next.limitMinutes = window.limitMinutes
-                next.backgroundAudio = window.backgroundAudio
-                next.scheduleMode = window.scheduleMode; next.extraSlots = window.extraSlots
-            } else {
-                if next.schedules == nil { next.schedules = [:] }; next.schedules?[key] = window
-            }
-            try apply(next)
-        case "resetTarget":
-            try guardEditable(); guard let key = payload["key"] as? String, known(key), key != "common" else { throw fail("Неизвестный элемент") }
-            var next = focus.rules; next.schedules?[key] = nil; try apply(next)
-        case "removeTarget":
-            try guardEditable(); guard let key = payload["key"] as? String, known(key), key != "common" else { throw fail("Неизвестный элемент") }
-            var next = focus.rules
-            if key == Rules.seriesKey { next.series = nil }
-            else if key.hasPrefix("app:") { next.apps.removeAll { $0 == String(key.dropFirst(4)) } }
-            else { next.domains.removeAll { $0 == String(key.dropFirst(7)) } }
-            next.schedules?[key] = nil; try apply(next)
-        case "addSeries":
+            guard focus.edit(.save, key: key, window: window) else { throw fail(focus.message) }
+        case "resetTarget", "removeTarget":
+            guard let key = payload["key"] as? String, known(key), key != "common" else { throw fail("Неизвестный элемент") }
+            guard focus.edit(action == "resetTarget" ? .reset : .remove, key: key) else { throw fail(focus.message) }
+        case "addSeries", "addMovies", "addShorts":
             pending = nil
-            guard focus.rules.series != true else { throw fail("Сериалы уже в списке") }
             var next = focus.rules
-            next.series = true
+            switch action {
+            case "addMovies": next.movies = true
+            case "addShorts": next.shorts = true
+            default: next.series = true
+            }
+            guard next != focus.rules else { throw fail("Категория уже в списке") }
             if focus.locked { return try prepare(next) }
             try apply(next)
         case "addSite":
@@ -335,7 +328,7 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
             return ["items": choices.map { ["id": $0, "name": $0 == "*" ? "Все сайты (*)" : $0] }]
         case "addPreset":
             pending = nil
-            if focus.locked && payload["always"] as? Bool == true { throw fail("Правила закреплены до перезагрузки") }
+            if focus.locked && payload["always"] as? Bool == true { throw fail("Правила закреплены") }
             guard let kind = payload["kind"] as? String, let ids = payload["ids"] as? [String], ids.count <= 1000 else { throw fail("Некорректный набор") }
             if kind == "cinema" && payload["always"] as? Bool == true { throw fail("Для набора действуют общие правила") }
             var next = focus.rules
@@ -366,7 +359,7 @@ final class DesktopDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHan
         case "commitAddition":
             try commitAddition(payload)
         case "icon":
-            guard let key = payload["key"] as? String, key != Rules.seriesKey, known(key) else { return [:] }
+            guard let key = payload["key"] as? String, !key.hasPrefix("category:"), known(key) else { return [:] }
             var icon: NSImage?
             if key.hasPrefix("app:") {
                 let id = String(key.dropFirst(4))

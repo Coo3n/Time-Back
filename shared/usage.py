@@ -1,7 +1,7 @@
 """Single-writer SQLite accounting with heartbeat expiry and monotonic intervals."""
 from datetime import datetime, timedelta, time
 import sqlite3
-from shared.policy import effective, target_for_host, closed
+from shared.policy import effective, target_for_host, closed, MEDIA_CATEGORIES
 
 
 def fresh(event, now, ttl=3):
@@ -35,10 +35,8 @@ def activity_reasons(rules, activity, pulses, now):
     # Profile workers can disagree briefly after switching windows. A newer
     # focused profile replaces the entire previous selection, even on a non-target.
     selected = None
-    series = rules.get('series') is True
-    if browser and native and series and activity.get('seriesActive') is True:
-        reasons['category:series'] = 'tab'
-    if browser and (not native or series) and status != 'inactive':
+    categories = [name for name in MEDIA_CATEGORIES if rules.get(name) is True]
+    if browser and (not native or categories) and status != 'inactive':
         focused = [p for p in live if browser == p.get('browser') and p.get('focused') is True]
         if focused:
             latest = max(p['updated'] for p in focused)
@@ -46,13 +44,17 @@ def activity_reasons(rules, activity, pulses, now):
             if len(current) == 1:
                 selected = current[0]
             elif all(p.get('tabs') == current[0].get('tabs') and
-                     (not series or p.get('seriesActive') == current[0].get('seriesActive')) for p in current):
+                     all(p.get(c + 'Active') == current[0].get(c + 'Active') for c in categories)
+                     for p in current):
                 selected = current[0]
+    # Both detectors can recognise the same document. Prefer the richer DOM
+    # classification where available. Never bill two categories for one tab.
+    for source in (selected, activity if browser and native else None):
+        category = next((name for name in categories if source and source.get(name + 'Active') is True), None)
+        if category:
+            reasons['category:' + category] = 'tab'
+            break
     for pulse in live:
-        # Both sources may identify one tab. A category and a named site can
-        # each have a limit, but each key can be charged only once per tick.
-        if series and pulse is selected and pulse.get('seriesActive') is True:
-            reasons['category:series'] = 'tab'
         browser_active = pulse is selected and not native
         for tab in pulse.get('tabs', []):
             key = target_for_host(rules, tab.get('host', ''))

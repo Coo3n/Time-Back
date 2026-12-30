@@ -25,6 +25,15 @@ class WindowsWarnings(unittest.TestCase):
             expected = 0 < left <= 60 or any(0 <= stage - left < 10 for stage in (1800, 900, 300))
             self.assertEqual(visible, [('Сайты и сериалы', left)] if expected else [], left)
 
+    def test_movie_and_short_video_timers(self):
+        self.rules.update(movies=True, shorts=True, domains=[], series=False)
+        self.rules['schedules']['category:shorts'] = dict(start='18:00', end='00:15', days=[0])
+        left = countdowns(self.rules, self.usage, self.now + timedelta(minutes=14))
+        self.assertEqual(left, {'category:movies': 960, 'category:shorts': 60})
+        stages = WarningStages()
+        self.assertEqual(stages.update(left, 0), [('Короткие видео', 60)])
+        self.assertEqual(stages.update({'category:movies': 5}, 1), [('Фильмы', 5)])
+
     def test_overlapping_windows_and_pause(self):
         self.rules.update(extraSlots=[dict(start='00:15', end='01:00', days=[1])])
         self.assertEqual(countdowns(self.rules, self.usage, self.now), {})

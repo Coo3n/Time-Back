@@ -1,7 +1,9 @@
 'use strict';
 const api = globalThis.chrome || globalThis.browser;
 let port, rules = [], pending = null, lastSignature = '';
-let attempt = null, series = null, seriesNavigation = null;
+const categoryNames = ['series', 'movies', 'shorts'];
+const support = Object.fromEntries(categoryNames.map(name=>[name+'Supported',true]));
+let attempt = null, categories = {}, mediaNavigation = null;
 const browserName = /YaBrowser\//i.test(navigator.userAgent) ? 'yandex' :
   /Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome';
 const aliases = {
@@ -23,13 +25,20 @@ function webPage(tab) {
 }
 // The document itself decides synchronously whether it still matches. Neither
 // URLs nor titles are copied into messages or retained between samples.
-async function checkSeries(tab, redirect = null) {
+async function checkMedia(tab, names, navigation = false, enforce = false) {
   let timeout;
   try {
-    const response = api.tabs.sendMessage(tab.id, {type:'timeback-series', redirect}, {frameId:0});
-    if (redirect) return await response;
+    const redirect = navigation ? blockedNavigation : blockedPage;
+    const redirects = enforce ? Object.fromEntries(names.map(name=>[name,redirect(categories[name])])) : null;
+    // Keep series-only sessions compatible with content scripts from 1.2.6.
+    const legacy = names.length === 1 && names[0] === 'series';
+    const message = legacy ? {type:'timeback-series', redirect:redirects?.series} :
+      {type:'timeback-media', categories:names, redirects};
+    const response = api.tabs.sendMessage(tab.id, message, {frameId:0});
+    if (enforce) return await response;
     // A busy renderer must not stall timekeeping on all the other sites.
-    return await Promise.race([response, new Promise(done=>{timeout = setTimeout(()=>done(false), 350)})]);
+    const result = await Promise.race([response, new Promise(done=>{timeout = setTimeout(()=>done(false), 350)})]);
+    return legacy && result === true ? 'series' : names.includes(result) && result;
   } catch { return false; } // No content script, e.g. a protected browser page.
   finally { if (timeout) clearTimeout(timeout); }
 }
@@ -64,11 +73,13 @@ async function pulse() {
       } catch {}
     }
     const focused = win.focused === true && win.state !== 'minimized';
-    const pulseData = {browser:browserName, focused, seriesSupported:true,
+    const pulseData = {browser:browserName, focused, ...support,
       observedAt:request.started/1000, audioSupported, tabs:events.slice(0,500)};
-    if (series && !series.blocked && series.settings?.limitMinutes > 0 && focused) {
+    const metered = categoryNames.filter(name=>categories[name]?.settings?.limitMinutes > 0 && !categories[name].blocked);
+    if (metered.length && focused) {
       const tab = tabs.find(t=>t.active && t.windowId === win.id && webPage(t));
-      if (tab && await checkSeries(tab) === true) pulseData.seriesActive = true;
+      const match = tab && await checkMedia(tab, metered);
+      if (match) pulseData[match+'Active'] = true;
       if (pending !== request) return;
       if (request.again) { pending = null; return pulse(); }
     }
@@ -99,15 +110,15 @@ function blockedNavigation(rule) {
 api.runtime.onMessage?.addListener((message, sender) => {
   if (message?.type !== 'site-attempt' || sender.id !== api.runtime.id ||
       sender.frameId !== 0 || !sender.tab?.active || !Number.isInteger(sender.tab.id) ||
-      ![...rules,series].some(rule=>rule?.blocked && blockedNavigation(rule) === sender.url)) return;
+      ![...rules,...Object.values(categories)].some(rule=>rule?.blocked && blockedNavigation(rule) === sender.url)) return;
   attempt = {tab:sender.tab.id, at:Date.now()};
   void pulse();
 });
 async function applyRules(message) {
   const again = pending?.again;
   rules = message.targets || []; pending = null;
-  series = message.enabled === true ? message.series : null;
-  if (!series?.blocked) seriesNavigation = null;
+  categories = message.enabled === true ? Object.fromEntries(categoryNames.map(name=>[name, message[name]])) : {};
+  if (!categoryNames.some(name=>categories[name]?.blocked)) mediaNavigation = null;
   if (again) void pulse();
   await api.action.setBadgeText({text:message.healthy ? '' : '!'});
   await api.action.setTitle({title:message.healthy ? 'Time Back: счётчик подключён' : 'Time Back: открой приложение для проверки службы'});
@@ -141,6 +152,7 @@ async function applyRules(message) {
     lastSignature = signature;
   }
   const tabs = await api.tabs.query({});
+  const blockedMedia = categoryNames.filter(name=>categories[name]?.blocked);
   for (const tab of tabs) {
     try {
       const url = webPage(tab);
@@ -154,11 +166,11 @@ async function applyRules(message) {
         const current = match(url.hostname);
         if (live.url !== tab.url || live.pendingUrl || !current?.blocked) continue;
         await api.tabs.update(tab.id,{url:blockedPage(current)});
-      } else if (series?.blocked && (tab.active || tab.audible)) {
-        const navigation = tab.active && seriesNavigation?.id === tab.id && Date.now() - seriesNavigation.at < 12000;
+      } else if (blockedMedia.length && (tab.active || tab.audible)) {
+        const navigation = tab.active && mediaNavigation?.id === tab.id && Date.now() - mediaNavigation.at < 12000;
         // Rechecking the live document on each policy tick handles lazy players
         // and same-document navigation, even if neither URL nor title changes.
-        void checkSeries(tab, navigation ? blockedNavigation(series) : blockedPage(series));
+        void checkMedia(tab, blockedMedia.filter(name=>categories[name]?.blocked), navigation, true);
       }
     } catch {}
   }
@@ -178,13 +190,13 @@ function connect() {
       api.action.setTitle({title:'Time Back: подключи браузер в настройках приложения'});
     });
     pending = {started:Date.now(), again:false};
-    port.postMessage({browser:browserName,focused:false,audioSupported:false,seriesSupported:true,tabs:[]});
+    port.postMessage({browser:browserName,focused:false,audioSupported:false,...support,tabs:[]});
   } catch { port = null; pending = null; }
 }
 api.tabs.onActivated.addListener(()=>pulse());
 api.tabs.onUpdated.addListener((id, change, tab)=>{
-  if (change?.url && series?.blocked && tab?.active) {
-    seriesNavigation = webPage(tab) ? {id, at:Date.now()} : null;
+  if (change?.url && categoryNames.some(name=>categories[name]?.blocked) && tab?.active) {
+    mediaNavigation = webPage(tab) ? {id, at:Date.now()} : null;
   }
   void pulse();
 });

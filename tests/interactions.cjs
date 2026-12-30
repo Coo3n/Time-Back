@@ -78,7 +78,7 @@ const assert = require('node:assert/strict');
           assert.deepEqual(await el.evaluate(geometry),before,'no shift '+selector);
           if(disabled)assert.equal(pressed.wash,false,'disabled press '+selector);
           else assert.deepEqual(pressed,{clipped:true,wash:true,still:true},'press '+selector+': '+JSON.stringify(pressed));
-          if(!disabled&&await el.evaluate(e=>e.matches('.today-row,.target-row button,.connection-row,.preset-row:not(.preset-panel>.series-choice),.choice'))){
+          if(!disabled&&await el.evaluate(e=>e.matches('.today-row,.target-row button,.connection-row,.preset-row:not(.preset-panel>.category-choice),.choice'))){
             assert.ok(hovered.at(-1)>0&&(await el.evaluate(style)).at(-1)>hovered.at(-1),'press strengthens hover '+selector);
             assert.ok(await el.evaluate(e=>{
               const row=e.closest('.target-row')||e;
@@ -90,7 +90,7 @@ const assert = require('node:assert/strict');
                 [row,row.nextElementSibling].every(entry=>!entry||!entry.previousElementSibling||line(entry)==='rgba(0, 0, 0, 0)');
             }),selector+' uses one continuous highlight with clear edges');
           }
-          if(['.add-type-choice','.filters button.selected','.series-choice','.days button.unselected','.choice','#togglePower','#budgetSwitch','#calendarOpen','#addSlot','.slot-remove'].includes(selector)){
+          if(['.add-type-choice','.filters button.selected','.category-choice','.days button.unselected','.choice','#togglePower','#budgetSwitch','#calendarOpen','#addSlot','.slot-remove'].includes(selector)){
             await shot('press'+selector.replace(/[^a-zA-Z]+/g,'-'));
           }
           await p.mouse.move(160,8);
@@ -125,7 +125,7 @@ const assert = require('node:assert/strict');
     assert.deepEqual(await p.getByRole('menuitem').allInnerTexts(),['Приложение','Сайт']);
     await inspect('.add-type-choice');
     await p.getByRole('menuitem',{name:'Сайт',exact:true}).click();
-    await inspect('.site-picker input','.site-picker .primary:disabled','.site-picker .head .header-link','.series-choice','.site-picker [data-kind=cinema]');
+    await inspect('.site-picker input','.site-picker .primary:disabled','.site-picker .head .header-link','.category-choice','.site-picker [data-kind=cinema]');
     await toastCheck('Проверь адрес сайта.','error','sheet');
     await p.locator('.site-picker input').fill('example.com');
     await inspect('.site-picker .primary:enabled');
@@ -142,7 +142,7 @@ const assert = require('node:assert/strict');
     await p.locator('.preset-trigger').click();
     await inspect('.preset-row','#presets .back');
     await p.locator('.preset-row').nth(2).click();
-    await inspect('.preset-panel .series-choice','.choice','.overlay .primary');
+    await inspect('.preset-panel .category-choice','.choice','.overlay .primary');
     await toastCheck('Не удалось сохранить правила. Попробуй ещё раз.','error','error');
     await p.keyboard.press('Escape');
     await p.evaluate(()=>edit('domain:youtube.com','home'));
@@ -163,7 +163,7 @@ const assert = require('node:assert/strict');
     await inspect('.network-restore');
     await p.evaluate(async()=>{testState.systemSites.connected=true;testState.systemSites.conflict=false;await refresh()});
     await p.evaluate(()=>guardSettings());
-    await inspect('.settings-page .switch','.guard-page .secondary');
+    await inspect('.settings-page .switch','.guard-page>.secondary');
     await p.evaluate(async()=>{testState.locked=true;await refresh()});
     await inspect('.settings-page .switch:disabled');
     await p.evaluate(async()=>{testState.locked=false;await refresh()});
@@ -174,7 +174,7 @@ const assert = require('node:assert/strict');
     await p.evaluate(()=>beginAddition({keys:['domain:example.org','domain:example.net']},'home'));
     await inspect('#draftPicker');
     await p.evaluate(()=>{returnFromEditor();edit('domain:youtube.com')});
-    await inspect('.days button:disabled','#budgetSwitch:disabled','.budget button.selected:disabled');
+    await inspect('.days button:enabled','#budgetSwitch:enabled','.budget button.selected:enabled');
     await p.evaluate(()=>show('home'));
     await immediate.evaluate(e=>e.remove());
     const row=p.locator('.today-row').first();

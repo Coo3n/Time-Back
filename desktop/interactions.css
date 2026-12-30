@@ -76,7 +76,7 @@
   .device #home[data-sky]:not([data-sky=night]) #commonRules:enabled:hover {background:#fffaf022}
   #home #calendarOpen:enabled:hover svg {transform:none}
   .device .add-type-choice:enabled:hover {color:var(--ink);background-color:var(--lit)}
-  .device .preset-panel .series-choice:enabled:hover {background-color:var(--raised)}
+  .device .preset-panel .category-choice:enabled:hover {background-color:var(--raised)}
   .device button:enabled:hover :is(.chevron,.preset-chevron), .device button.connection-row:enabled:hover>svg {color:var(--blue)}
   #list .filters button:enabled:hover {background-color:var(--raised);color:var(--ink)}
   #list .filters button.selected:enabled:hover {background-color:#4b6082}
@@ -106,15 +106,15 @@
 }
 #list .target-row button:enabled:hover {background:transparent}
 #list .row-remove:enabled:hover {color:var(--blue)}
-.device :is(.today-row,.target-row,.connection-row,.preset-row:not(.preset-panel>.series-choice),.choice) {
+.device :is(.today-row,.target-row,.connection-row,.preset-row:not(.preset-panel>.category-choice),.choice) {
   --press:linear-gradient(90deg,transparent,#b6d2ff 26px,#b6d2ff calc(100% - 26px),transparent);
 }
 #home .today-row:hover,.device .settings-page button.connection-row:enabled:hover,
-.device .preset-row:not(.preset-panel>.series-choice):is(:hover,:active) {background-color:transparent}
+.device .preset-row:not(.preset-panel>.category-choice):is(:hover,:active) {background-color:transparent}
 .device .overlay .choice:has(input:enabled):hover {background-color:#ffffff04}
 .device .overlay .choice:has(input:enabled:checked):hover {background-color:#90b8ff0b}
 @media (hover:hover) {
-  .device :is(.today-row,.connection-row,.preset-row:not(:where(.preset-panel>.series-choice))):enabled:hover::after,
+  .device :is(.today-row,.connection-row,.preset-row:not(:where(.preset-panel>.category-choice))):enabled:hover::after,
   .device .choice:has(input:enabled):hover::after,
   .device .target-row:has(button:enabled:hover)::after {opacity:.068}
 }

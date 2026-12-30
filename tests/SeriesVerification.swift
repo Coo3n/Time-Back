@@ -66,6 +66,11 @@ private final class Fixture: NSObject {
         for title in ["Купить билет", "Личный кабинет", "Новости", "Обзор сериала", "Трейлер", "Сериал смотреть онлайн"] {
             precondition(!SeriesDetector.needsMetadata(address: media, title: title), title)
         }
+        let movieHead = #"<script type="application/ld+json">{"@type":"Movie","description":"Смотреть фильм Океан онлайн полностью"}</script>"#
+        precondition(SeriesDetector.metadataCategory(address: media, title: "Океан", head: movieHead, movies: true) == Rules.moviesKey)
+        precondition(SeriesDetector.metadataCategory(address: media, title: "Трейлер", head: movieHead, movies: true) == nil)
+        precondition(SeriesDetector.metadataCategory(address: media, title: "Океан", head: tv + movieHead, movies: true) == Rules.seriesKey)
+        precondition(!SeriesDetector.matchesMetadata(address: media, title: "Океан", head: movieHead))
         let positives = [
             #"<html><head><META PROPERTY='OG:TYPE' CONTENT='VIDEO.EPISODE'></head></html>"#,
             #"<meta property="video:series" content="https://player.example/series/123">"#,
@@ -176,6 +181,30 @@ private final class Fixture: NSObject {
         precondition(limited.replacement(for:"https://fresh.test",title:episode)?.contains("reason=limit") == true)
         rules.series = nil
         precondition(!SiteSnapshot(rules:rules,used:[Rules.seriesKey:300],now:moment).checksSeries)
+        let filmTitle = "Фильм Тихий океан (2027) — смотреть онлайн в хорошем качестве"
+        let movieRules = Rules(enabled: true, days: [], movies: true, shorts: true)
+        let movies = SiteSnapshot(rules: movieRules, used: [:], now: moment)
+        precondition(movies.blocks(mixed + "brand/123", title: filmTitle))
+        precondition(!movies.blocks(mixed + "brand/123", title: "Трейлер " + filmTitle))
+        precondition(!movies.blocks(mixed + "serials/news", title: "Новости"))
+        precondition(!blocked.blocks(mixed + "serials/news", title: "Новости"))
+        precondition(!movies.blocks("https://mirror.test/movie/2", title: episode))
+        precondition(!movies.blocks("https://mirror.test/news/2", title: filmTitle))
+        precondition(!movies.blocks("https://youtube.com/watch?v=shorts", title: filmTitle))
+        precondition(!movies.blocks("https://youtube.com.evil.test/shorts/42"))
+        for path in ["youtube.com/shorts/123","m.youtube.com/shorts","instagram.com/reels/42",
+                     "instagram.com/user/reel/45","vk.com/clip-12_34","vk.ru/clips","vkvideo.ru/clips-11",
+                     "www.tiktok.com/","tiktok.com/@author/video/123","tiktok.com/foryou"] {
+            precondition(movies.blocks("https://" + path), path)
+            precondition(!blocked.blocks("https://" + path), path)
+        }
+        var timed = movieRules
+        timed.schedules = [Rules.moviesKey: AccessWindow(start:"10:00",end:"11:00",days:[1],scheduleEnabled:false,limitMinutes:1)]
+        let before = SiteSnapshot(rules: timed, used:[Rules.moviesKey:59], now:moment)
+        precondition(!before.blocks(mixed + "brand/123", title: filmTitle))
+        precondition(before.blocks("https://youtube.com/shorts/abc"))
+        let after = SiteSnapshot(rules: timed, used:[Rules.moviesKey:60], now:moment)
+        precondition(after.replacement(for: mixed + "brand/123", title: filmTitle)?.contains("reason=limit") == true)
         print("PASS: episode detection and exclusions, pause, quota, precedence, no wildcard or forced VPN")
         NSApplication.shared.setActivationPolicy(.prohibited)
         let fixture = Fixture()

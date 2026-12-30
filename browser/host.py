@@ -11,7 +11,7 @@ import time
 import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from datetime import datetime
-from shared.policy import target_for_host, closed, effective
+from shared.policy import target_for_host, closed, effective, MEDIA_CATEGORIES
 from shared.blocked import notice
 from shared.worker import load_json, atomic_json, record_site_attempt
 
@@ -74,21 +74,24 @@ def sanitize_pulse(message, rules, now):
                              audible=audio_supported and tab.get('audible') is True))
     pulse = dict(updated=observed, browser=browser, focused=message.get('focused') is True,
                  audioSupported=audio_supported, tabs=safe)
-    if browser in ('chrome', 'edge', 'yandex') and message.get('seriesSupported') is True:
-        pulse['seriesSupported'] = True
-        if (pulse['focused'] and rules.get('enabled') is True and rules.get('series') is True
-                and message.get('seriesActive') is True):
-            pulse['seriesActive'] = True
+    if browser in ('chrome', 'edge', 'yandex'):
+        for name in MEDIA_CATEGORIES:
+            if message.get(name + 'Supported') is not True:
+                continue
+            pulse[name + 'Supported'] = True
+            if (pulse['focused'] and rules.get('enabled') is True and rules.get(name) is True
+                    and message.get(name + 'Active') is True):
+                pulse[name + 'Active'] = True
     return pulse
 
 
-def report_attempt(folder, message, pulse, targets, healthy, now, series=None):
+def report_attempt(folder, message, pulse, targets, healthy, now, *categories):
     # Check live native policy again. Never persist the browser message, URL,
     # rule index or supplied timestamp as part of the attempt.
     at = message.get('siteAttempt')
     if (healthy and pulse['focused'] and pulse['browser'] in ('chrome', 'edge', 'yandex')
             and type(at) in (float, int) and 0 <= now - at <= 3
-            and (any(target['blocked'] for target in targets) or (series and series['blocked']))):
+            and (any(target['blocked'] for target in targets) or any(c and c['blocked'] for c in categories))):
         record_site_attempt(folder)
 
 
@@ -102,7 +105,7 @@ def policy_reply(rules, usage, now):
                     notice=notice(rules, key, now, used) if blocked else {})
 
     return dict(targets=[dict(domain=domain, **rule('domain:' + domain)) for domain in rules.get('domains', [])],
-                series=rule('category:series') if rules.get('series') is True else None,
+                **{name: rule('category:' + name) if rules.get(name) is True else None for name in MEDIA_CATEGORIES},
                 enabled=rules.get('enabled') is True,
                 healthy=0 <= now.timestamp() - usage.get('updated', 0) < 5)
 
@@ -136,7 +139,7 @@ def main():
             usage = load_json(folder / 'usage-state.json', {})
             reply = policy_reply(rules, usage, now)
             report_attempt(folder, message, pulse, reply['targets'], reply['healthy'],
-                           now.timestamp(), reply['series'])
+                           now.timestamp(), *(reply[c] for c in MEDIA_CATEGORIES))
             write_message(sys.stdout.buffer, reply)
     finally:
         session_file.unlink(missing_ok=True)

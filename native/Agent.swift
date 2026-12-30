@@ -44,11 +44,7 @@ func tick() {
     let running = NSWorkspace.shared.runningApplications
     var currentRules: Rules?
     var blockedPIDs = Set<pid_t>()
-    if let data = try? Data(contentsOf: rulesFile), var rules = try? JSONDecoder().decode(Rules.self, from: data) {
-        // A restart releases strict mode without losing the schedule.
-        if rules.releaseAfterRestart(session: Rules.bootSession) {
-            try? JSONEncoder().encode(rules).write(to: rulesFile, options: .atomic)
-        }
+    if let rules = Rules.read(from: rulesFile, now: now, session: Rules.bootSession) {
         if previous != rules { attempts.removeAll(); previous = rules }
         currentRules = rules
         let pids = Set(running.map { $0.processIdentifier })

@@ -4,6 +4,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+from shared.usage import activity_reasons
 from browser.host import policy_reply, report_attempt, sanitize_pulse
 
 
@@ -63,3 +64,39 @@ class SeriesBridgeTests(unittest.TestCase):
             report_attempt(None, msg, sanitize_pulse(msg, self.rules, now), policy['targets'],
                            policy['healthy'], now, policy['series'])
             self.assertEqual(record.call_count, int(enabled))
+
+    def test_media_is_opt_in_and_counted_only_once_across_sources(self):
+        stamp = self.now.timestamp()
+        for name in ('movies', 'shorts'):
+            key = 'category:' + name
+            self.assertIsNone(self.reply()[name])
+            msg = dict(browser='chrome', focused=True, url='private', title='private',
+                       **{name + 'Supported': True, name + 'Active': True})
+            self.assertNotIn(name + 'Active', sanitize_pulse(msg, self.rules, stamp))
+            self.rules[name] = True
+            self.rules['schedules'] = {key: dict(scheduleEnabled=False, limitMinutes=1)}
+            pulse = sanitize_pulse(msg, self.rules, stamp)
+            self.assertNotIn('private', json.dumps(pulse))
+            activity = dict(browser='chrome', updated=stamp, tabStatus='ok', tabUpdated=stamp)
+            self.assertEqual(activity_reasons(self.rules, activity, [pulse], stamp), {key: 'tab'})
+            activity[name + 'Active'] = True
+            self.assertEqual(activity_reasons(self.rules, activity, [pulse], stamp), {key: 'tab'})
+            self.assertEqual(activity_reasons(self.rules, activity, [], stamp), {key: 'tab'})
+            self.assertFalse(self.reply()[name]['blocked'])
+            self.usage['seconds'][key] = 60
+            self.assertTrue(self.reply()[name]['blocked'])
+            self.assertEqual(self.reply()['targets'], [])
+            self.assertEqual(self.reply()['series']['used'], 0)
+            self.rules.pop(name)
+
+    def test_conflicting_detectors_bill_only_one_category_and_domain(self):
+        stamp = self.now.timestamp()
+        self.rules.update(movies=True, domains=['example.org'])
+        tab = dict(browser='chrome', updated=stamp, tabStatus='ok', tabUpdated=stamp,
+                   tabTarget='domain:example.org', moviesActive=True)
+        pulse = dict(browser='chrome', focused=True, updated=stamp, seriesActive=True)
+        self.assertEqual(activity_reasons(self.rules, tab, [pulse], stamp),
+                         {'category:series': 'tab', 'domain:example.org': 'tab'})
+        pulse['updated'] -= 5
+        self.assertEqual(activity_reasons(self.rules, tab, [pulse], stamp),
+                         {'category:movies': 'tab', 'domain:example.org': 'tab'})

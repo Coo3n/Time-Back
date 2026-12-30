@@ -44,7 +44,8 @@ let calls=[];ctx.record=(action,payload)=>{calls.push({action,payload});return P
 (async()=>{
  vm.runInContext("edit('domain:example.com')",ctx);await vm.runInContext('savePreview()',ctx);assert.equal(calls.length,0,'Opening inherited rule then saving unchanged must not create an override');
  rows[0].times[1].value='22:00';await vm.runInContext('savePreview()',ctx);assert.equal(calls.length,1);assert.equal(calls[0].payload.window.end,'22:00');
- vm.runInContext("edit('domain:example.com');state.locked=true",ctx);rows[0].times[1].value='23:00';await vm.runInContext('savePreview()',ctx);assert.equal(calls.length,1,'Locked editor must never send a mutation');
+ vm.runInContext("edit('domain:example.com');state.locked=true",ctx);rows[0].times[1].value='23:00';await vm.runInContext('savePreview()',ctx);assert.equal(calls.length,2,'Locked editor sends the edit to the policy layer');assert.equal(calls.at(-1).payload.window.end,'23:00');
+ rows[0].times[1].value='23:30';
  vm.runInContext('state.locked=false',ctx);ctx.answer=false;vm.runInContext('confirmDialog=async()=>answer',ctx);assert.equal(await vm.runInContext('leaveEditor()',ctx),false,'Cancelling dirty exit keeps editing');
  vm.runInContext("delete state.rules.scheduleMode;state.rules.days=[6,0,1,2,3,4,5];edit('domain:example.com')",ctx);
  assert.deepEqual(rows[0].times.map(t=>t.value),['19:00','21:00']);

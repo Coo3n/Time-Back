@@ -3,7 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from datetime import datetime
 import time
-from windows.core import read, save, blocked, normalize_boot, atomic_json
+from windows.core import atomic_json, blocked, sync_rules
 from windows.platform_win import RULES, STATUS, DATA, boot_id, single_instance, check_apps, foreground_activity
 from windows.closing_warning import WarningStages, countdowns
 from windows.warning_panel import WarningPanel
@@ -28,18 +28,23 @@ def main():
     if not first:
         return
     boot = boot_id()
-    original = read(RULES)
-    normalized = normalize_boot(original, boot)
-    if normalized != original or not RULES.exists():
-        save(RULES, normalized)
+    sync_rules(RULES, boot)
     runtime = UsageRuntime(RULES)
     warnings = WarningStages()
     panel = None
     while True:
         started = time.monotonic()
+        # No additional I/O on normal ticks. A due edit is committed before
+        # publishing the next snapshot, even if the desktop window is closed.
+        error = None
+        try:
+            if any(entry['at'] <= time.time() for entry in runtime.rules.get('pendingChanges', {}).values()):
+                sync_rules(RULES, boot)
+        except (OSError, KeyError, TypeError, ValueError, AttributeError):
+            error = 'Не удалось применить отложенные изменения. Повторим автоматически.'
         activity = foreground_activity(runtime.rules.get('apps', []))
         usage = runtime.tick(activity)
-        error = usage.get('error')
+        error = error or usage.get('error')
         remaining = {}
         try:
             waiting, remaining = enforce(runtime.rules, usage, datetime.now())

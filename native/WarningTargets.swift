@@ -30,6 +30,6 @@ struct WarningTargets {
         }
         for (key, name) in running { add(key, name) }
         for domain in rules.domains { add("domain:" + domain, domain == "*" ? "Все сайты" : domain) }
-        if rules.series == true { add(Rules.seriesKey, "Сериалы") }
+        for key in rules.categoryKeys { add(key, Rules.categoryNames[key] ?? "Видео") }
     }
 }

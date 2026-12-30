@@ -30,16 +30,20 @@
    <button id="togglePower" onclick="togglePower()" disabled aria-describedby="lockHint">
     <svg aria-hidden="true"><use href="#power"/></svg><span id="toggleTitle">Включить</span>
    </button>
+   <button id="emergency" onclick="emergencyPause()" hidden>Пауза на 15 мин</button>
    <button id="lockAll" aria-haspopup="dialog" aria-describedby="lockHint" onclick="lockAll()" disabled>
     <span class="lock-copy"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>
     </span>
    </button>
    </div>
-   <button id="emergency" onclick="emergencyPause()" hidden>Экстренная пауза · 15 мин</button>
   </footer>
 </div>
 <div class="screen" id="list"><div class="head"><h2>Приложения и сайты</h2><button class="header-link" onclick="show('home')">Готово</button></div><div class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input id="searchInput" placeholder="Найти приложение или сайт" aria-label="Поиск приложений и сайтов" oninput="filter()"></div><div class="filters" aria-label="Тип элементов"><button class="selected" data-filter="all" onclick="setFilter(this)">Все · 3</button><button data-filter="app" onclick="setFilter(this)">Приложения · 2</button><button data-filter="site" onclick="setFilter(this)">Сайты · 1</button></div><div class="items"><p class="empty">Загрузка…</p></div><div class="bottom-actions"><button class="secondary preset-trigger" onclick="show('presets')" aria-label="Готовые наборы"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span>Наборы</span></button><button id="addButton" class="primary" onclick="addMenu()">Добавить</button></div></div>
 <div class="screen" id="editor"><div class="head"><div class="title-app"><button class="back" aria-label="Назад" onclick="show('list')">‹</button><h2 id="editorTitle">YouTube</h2></div><button class="header-link" onclick="savePreview()">Сохранить</button></div><p id="editorLockNotice" class="hint" hidden></p><div class="settings-scroll">
+<div id="pendingRule" hidden>
+  <span id="pendingSummary"></span>
+  <button class="header-link" id="cancelRule" onclick="cancelRule()">Отменить</button>
+</div>
 <select id="draftPicker" aria-label="Настроить новый ресурс" hidden onchange="switchDraft(this)"></select>
 <p class="hint" id="editorScope"></p>
 <button id="jumpToBudget" class="header-link" onclick="jumpToBudget()">К лимиту в день <span aria-hidden="true">↓</span></button>
@@ -91,7 +95,8 @@
     <button class="primary" type="submit" disabled>Добавить</button>
   </form>
   <p id="siteAddressError" class="field-error" role="alert" hidden></p>
-  <h3 id="siteCategoryTitle">Категории</h3>
-  <div class="items site-categories" role="group" aria-labelledby="siteCategoryTitle"></div>
+  <div class="items site-categories" role="group" aria-label="Категории">
+    <h3>По содержанию</h3>
+  </div>
 </template>
 <script src="interactions.js"></script><script src="sky.js"></script><script src="app.js"></script><script src="calendar.js"></script></body></html>

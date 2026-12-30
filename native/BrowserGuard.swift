@@ -36,19 +36,24 @@ struct SiteSnapshot: Equatable {
 
     private let domains: [String]
     private let restrictions: [String: Restriction]
-    private let seriesRestriction: Restriction?
+    private let media: [String: Restriction]
+    let categoryKeys: Set<String>
     private let now: Date
 
     init(rules: Rules, used: [String: Double], now: Date, checkDomains: Bool = true) {
         var result = [String: Restriction]()
         self.now = now
         domains = checkDomains ? rules.domains : []
-        let seriesSeconds = used[Rules.seriesKey] ?? 0
-        if rules.series == true && rules.closed(at: now, target: Rules.seriesKey, usedSeconds: seriesSeconds) {
-            let window = rules.window(for: Rules.seriesKey)
+        var blockedMedia = [String: Restriction]()
+        for key in rules.categoryKeys {
+            let seconds = used[key] ?? 0
+            guard rules.closed(at: now, target: key, usedSeconds: seconds) else { continue }
+            let window = rules.window(for: key)
             let limit = window.limitMinutes ?? 0
-            seriesRestriction = Restriction(window: window, exhausted: limit > 0 && seriesSeconds >= Double(limit * 60))
-        } else { seriesRestriction = nil }
+            blockedMedia[key] = Restriction(window: window, exhausted: limit > 0 && seconds >= Double(limit * 60))
+        }
+        media = blockedMedia
+        categoryKeys = Set(media.keys)
         for domain in domains {
             let key = "domain:" + domain
             let seconds = used[key] ?? 0
@@ -63,12 +68,14 @@ struct SiteSnapshot: Equatable {
 
     // An in-flight browser sweep remains valid across ticks with the same policy.
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.domains == rhs.domains && lhs.restrictions == rhs.restrictions && lhs.seriesRestriction == rhs.seriesRestriction
+        lhs.domains == rhs.domains && lhs.restrictions == rhs.restrictions && lhs.media == rhs.media
     }
 
-    var checksSeries: Bool { seriesRestriction != nil }
+    var checksSeries: Bool { media[Rules.seriesKey] != nil }
+    var checksMovies: Bool { media[Rules.moviesKey] != nil }
+    var needsTitle: Bool { checksSeries || checksMovies }
     var enforcesDomains: Bool { !restrictions.isEmpty }
-    var required: Bool { checksSeries || enforcesDomains }
+    var required: Bool { !media.isEmpty || enforcesDomains }
 
     private func restriction(for address: String, title: String?, domainsOnly: Bool = false) -> Restriction? {
         guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
@@ -76,8 +83,9 @@ struct SiteSnapshot: Equatable {
         let host = raw.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         if host == "127.0.0.1", url.port == 8876, url.path == "/_timeback/blocked" { return nil }
         if let domain = SiteRules.match(host, domains: domains), let rule = restrictions[domain] { return rule }
-        guard !domainsOnly, let seriesRestriction, SeriesDetector.matches(address: address, title: title) else { return nil }
-        return seriesRestriction
+        guard !domainsOnly, !media.isEmpty,
+              let category = SeriesDetector.category(address: address, title: title, checking: categoryKeys) else { return nil }
+        return media[category]
     }
 
     func blocks(_ address: String, title: String? = nil, domainsOnly: Bool = false) -> Bool {
@@ -89,7 +97,7 @@ struct SiteSnapshot: Equatable {
         return page(for: restriction)
     }
 
-    var seriesPage: String? { seriesRestriction.map(page) }
+    func mediaPage(for key: String) -> String? { media[key].map(page) }
 
     private func page(for restriction: Restriction) -> String {
         // Never put a tab URL, domain, title, or usage counter in browser history.
@@ -105,21 +113,21 @@ struct SiteSnapshot: Equatable {
 private final class MetadataSample {
     static let shared = MetadataSample()
     private let lock = NSLock()
-    private var last: (id: Int, result: Bool, expiry: TimeInterval)?
+    private var last: (id: Int, result: String, expiry: TimeInterval)?
 
-    func check(id: Int, forBlocking: Bool, read: () -> Bool?) -> Bool {
+    func check(id: Int, forBlocking: Bool, read: () -> String?) -> String {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         let cached = last
         lock.unlock()
-        if let cached, cached.id == id, now < cached.expiry, !forBlocking || !cached.result {
+        if let cached, cached.id == id, now < cached.expiry, !forBlocking || cached.result.isEmpty {
             return cached.result
         }
         let result = read()
         lock.lock()
-        last = (id, result == true, now + (result == nil ? 30 : 8))
+        last = (id, result ?? "", now + (result == nil ? 30 : 8))
         lock.unlock()
-        return result == true
+        return result ?? ""
     }
 }
 
@@ -193,40 +201,49 @@ struct BrowserEvents {
 
     // Safari exposes the loaded source as a tab property. No second HTTP request,
     // injected JavaScript or access to the source of background tabs.
-    private func metadataMatch(_ tab: Descriptor, address: String, title: String?, forBlocking: Bool) -> Bool {
-        guard safari, SeriesDetector.needsMetadata(address: address, title: title) else { return false }
+    private func metadataMatch(_ tab: Descriptor, address: String, title: String?, movies: Bool, forBlocking: Bool) -> String {
+        guard safari, SeriesDetector.needsMetadata(address: address, title: title, movies: movies) else { return "" }
         var fingerprint = Hasher()
         fingerprint.combine(pid)
         fingerprint.combine(address)
         fingerprint.combine(title)
-        guard isForeground() else { return false }
+        fingerprint.combine(movies)
+        guard isForeground() else { return "" }
         return MetadataSample.shared.check(id: fingerprint.finalize(), forBlocking: forBlocking) {
             guard let source = try? request(property("conT", of: tab)),
                   AEGetDescDataSize(source.aeDesc) <= 4 * 1024 * 1024,
                   let html = source.stringValue, !html.isEmpty else { return nil }
             let prefix = html.prefix(96 * 1024)
             let end = prefix.range(of: "</head>", options: .caseInsensitive)?.upperBound ?? prefix.endIndex
-            return SeriesDetector.matchesMetadata(address: address, title: title, head: String(prefix[..<end]))
+            return SeriesDetector.metadataCategory(address: address, title: title, head: String(prefix[..<end]), movies: movies) ?? ""
         }
     }
 
     func selectedPage(checkSeries: Bool, forBlocking: Bool = false) throws -> (address: String, isSeries: Bool)? {
+        try selectedMedia(checking: checkSeries ? [Rules.seriesKey] : [], forBlocking: forBlocking).map {
+            ($0.address, $0.category == Rules.seriesKey)
+        }
+    }
+
+    func selectedMedia(checking keys: Set<String>, forBlocking: Bool = false) throws -> (address: String, category: String?)? {
         let window = try object("cwin", "indx", Descriptor(int32: 1))
         guard try !request(property("pmnd", of: window)).booleanValue,
               try request(property("pvis", of: window)).booleanValue else { return nil }
         let selected = try property(safari ? "cTab" : "acTa", of: window)
         let location = try property(safari ? "pURL" : "URL ", of: selected)
         guard let address = try request(location).stringValue else { return nil }
-        if !checkSeries { return (address, false) }
-        let title = try? request(property("pnam", of: selected)).stringValue
+        if keys.isEmpty { return (address, nil) }
+        let movies = keys.contains(Rules.moviesKey)
+        let needsTitle = movies || keys.contains(Rules.seriesKey)
+        let title = needsTitle ? try? request(property("pnam", of: selected)).stringValue : nil
         guard try request(location).stringValue == address else { return nil }
-        if SeriesDetector.matches(address: address, title: title) { return (address, true) }
-        guard metadataMatch(selected, address: address, title: title, forBlocking: forBlocking) else {
-            return (address, false)
-        }
+        if let key = SeriesDetector.category(address: address, title: title, checking: keys) { return (address, key) }
+        guard needsTitle else { return (address, nil) }
+        let key = metadataMatch(selected, address: address, title: title, movies: movies, forBlocking: forBlocking)
+        guard keys.contains(key) else { return (address, nil) }
         guard try request(location).stringValue == address,
               (try? request(property("pnam", of: selected)).stringValue) == title else { return nil }
-        return (address, true)
+        return (address, key)
     }
 
     // One URL read on an allowed page. Only a blocked match needs another
@@ -267,7 +284,7 @@ struct BrowserEvents {
             catch Issue.gone { continue }
             guard values.descriptorType == typeAEList else { throw Issue.invalid }
             // Titles are only requested while a category rule is blocking.
-            let titlesList = policy.checksSeries ? try? request(titles(window, all)) : nil
+            let titlesList = policy.needsTitle ? try? request(titles(window, all)) : nil
             let paired = titlesList?.descriptorType == typeAEList && titlesList?.numberOfItems == values.numberOfItems
             var selected: String?
             var checked = false
@@ -275,8 +292,8 @@ struct BrowserEvents {
                 let title = paired ? titlesList?.atIndex(index+1)?.stringValue : nil
                 guard let url = values.atIndex(index+1)?.stringValue else { continue }
                 guard let destination = policy.replacement(for: url, title: title) else {
-                    if !checkMetadata, safari, n == 0, onAttempt != nil, policy.checksSeries,
-                       SeriesDetector.needsMetadata(address: url, title: title) { checkMetadata = true }
+                    if !checkMetadata, safari, n == 0, onAttempt != nil, policy.needsTitle,
+                       SeriesDetector.needsMetadata(address: url, title: title, movies: policy.checksMovies) { checkMetadata = true }
                     continue
                 }
                 // Only count an already-blocked destination in the visible selected tab.
@@ -288,7 +305,7 @@ struct BrowserEvents {
                 // A tab can move between the bulk read and navigation. Recheck it first.
                 let position = Descriptor(int32: Int32(index + 1))
                 let location = try urls(window, position)
-                if policy.checksSeries && title != nil {
+                if policy.needsTitle && title != nil {
                     let currentTitle = try? request(titles(window, position)).stringValue
                     guard policy.replacement(for: url, title: currentTitle) == destination else { continue }
                 }
@@ -305,12 +322,12 @@ struct BrowserEvents {
         // Keep optional metadata work behind domain checks. A failed source
         // read must never put the whole browser into a failed state.
         if checkMetadata, let onAttempt, stillActive(), isForeground(),
-           let page = try? selectedPage(checkSeries: true, forBlocking: true), page.isSeries,
-           let destination = policy.seriesPage, (try? selectedTab()) == page.address, stillActive(), isForeground() {
+           let page = try? selectedMedia(checking: policy.categoryKeys, forBlocking: true), let key = page.category,
+           let destination = policy.mediaPage(for: key), (try? selectedTab()) == page.address, stillActive(), isForeground() {
             let front = try object("cwin", "indx", Descriptor(int32: 1))
             let location = try property("pURL", of: property("cTab", of: front))
             _ = try request(location, replacement: destination)
-            if previous?.checksSeries == true { onAttempt() }
+            if previous?.categoryKeys.contains(key) == true { onAttempt() }
         }
     }
 }
@@ -339,7 +356,7 @@ final class BrowserGuard {
 
     static func policy(rules: Rules?, used: [String: Double], now: Date) -> SiteSnapshot? {
         guard let rules, rules.enabled, !rules.paused(at: now),
-              rules.vpnGuard == true || rules.series == true else { return nil }
+              rules.vpnGuard == true || !rules.categoryKeys.isEmpty else { return nil }
         let snapshot = SiteSnapshot(rules: rules, used: used, now: now, checkDomains: rules.vpnGuard == true)
         return snapshot.required ? snapshot : nil
     }

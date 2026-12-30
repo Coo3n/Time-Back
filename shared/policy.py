@@ -2,6 +2,7 @@
 from datetime import datetime
 import re
 
+MEDIA_CATEGORIES = ('series', 'movies', 'shorts')
 TIME = re.compile(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]')
 
 

@@ -75,7 +75,7 @@ const assert=require('node:assert/strict');
    const picker=p.getByRole('dialog',{name:'Добавить сайт',exact:true});
    const address=picker.getByRole('textbox',{name:'Адрес сайта',exact:true});
    const cinema=picker.locator('[data-kind=cinema]');
-   const series=picker.locator('.series-choice');
+   const series=picker.locator('[data-kind=series]');
    const openSites=async(capture=false)=>{
     await click('#homeAdd');
     assert.deepEqual(await p.getByRole('menuitem').allInnerTexts(),['Приложение','Сайт']);
@@ -86,7 +86,7 @@ const assert=require('node:assert/strict');
     assert.match(await series.innerText(),/Сериалы/);
     assert.match(await cinema.innerText(),/Онлайн-кинотеатры/);
     const kinds=await picker.locator('.site-categories button').evaluateAll(rows=>rows.map(b=>b.dataset.kind));
-    assert.deepEqual(kinds.sort(),['all','cinema','news','series','shopping','shorts','social','video']);
+    assert.deepEqual(kinds.sort(),['all','cinema','gaming','movies','news','series','shopping','shorts','social','streams','video']);
    };
    await p.goto(pathToFileURL(path.resolve(__dirname,'../desktop/index.html')).href);
    await openSites(true);
@@ -201,7 +201,8 @@ const assert=require('node:assert/strict');
     assert.equal(await p.evaluate(()=>actions.filter(a=>a==='pickApps').length),1);
    }
    await p.evaluate(()=>{testState.locked=true;return refresh()});
-   if(platform==='mac'){
+   {
+    const before=await p.evaluate(()=>testState.rules.domains);
     await openSites();await series.click();
     assert.equal(await p.evaluate(()=>testState.rules.series),false);
     assert.equal(await p.locator('#editor .head .header-link').innerText(),'Закрепить');
@@ -209,11 +210,11 @@ const assert=require('node:assert/strict');
     await click('.budget button:first-child');
     await click('#editor .head .header-link');
     assert.equal(await p.evaluate(()=>testState.rules.schedules['category:series'].limitMinutes),15);
-    assert.deepEqual(await p.evaluate(()=>testState.rules.domains),['sample.test']);
-    assert.equal(await p.evaluate(()=>actions.includes('addPreset')),false);
-    await click('.today-row:has(.series-mark)');
-    assert.equal(await p.locator('#budgetSwitch').isDisabled(),true);
-   }else assert.equal(await p.locator('#homeAdd').isDisabled(),true);
+    assert.deepEqual(await p.evaluate(()=>testState.rules.domains),before);
+    assert.equal(await p.evaluate(()=>actions.includes('addPreset')),platform==='windows');
+    await click('.today-row:has(.category-mark)');
+    assert.ok(await p.locator('#budgetSwitch').isEnabled());
+   }
    assert.deepEqual(errors,[]);
    await p.close();
    console.log('PASS',platform,'two-item menu, site address, series rule, editor, timer, permission, browser capability, cinema, locking');

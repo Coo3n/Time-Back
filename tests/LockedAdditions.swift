@@ -56,8 +56,10 @@ import Foundation
         precondition(!recovered.releaseAfterRestart(session: nil), "An unavailable identifier is not a reboot")
         precondition(!recovered.releaseAfterRestart(session: focus.rules.lockedBoot), "Restarting the UI or agent must preserve the lock")
         precondition(recovered == focus.rules)
+        precondition(!recovered.releaseAfterRestart(session: "next-boot") && recovered == focus.rules)
+        recovered.persistentLock = nil // a user who chose the old "until reboot" promise
+        var expected = recovered
         precondition(recovered.releaseAfterRestart(session: "next-boot"))
-        var expected = focus.rules
         expected.enabled = false
         expected.lockedBoot = nil
         expected.pauseUntil = nil
@@ -78,6 +80,7 @@ import Foundation
         focus.update(duringPause)
         precondition(until != nil && focus.rules == duringPause && focus.locked)
         print("PASS: additions in enabled, locked and paused mode; existing limits and lock preserved")
+        try checkDeadlines()
         #if TEST_DESKTOP_BRIDGE
         try await checkBridge()
         #endif
@@ -85,6 +88,80 @@ import Foundation
         fatalError("Run with -D DEBUG_PREVIEW")
         #endif
     }
+
+    static func checkDeadlines() throws {
+        let now = Calendar.current.date(bySettingHour: 23, minute: 45, second: 0, of: Date())!
+        let day = now.addingTimeInterval(86400)
+        let key = "domain:youtube.com"
+        var rules = Rules(enabled: true, start: "23:00", end: "02:00", days: [6],
+                          domains: ["youtube.com"], limitMinutes: 30, series: true,
+                          lockedBoot: "first", emergencyDay: Rules.dayKey(now),
+                          pauseUntil: now.timeIntervalSince1970 + 900, persistentLock: true)
+        precondition(!rules.canPause(at: now.addingTimeInterval(1800)), "legacy pause cannot repeat at midnight")
+        rules.lastPauseAt = now.timeIntervalSince1970
+        precondition(!rules.canPause(at: day.addingTimeInterval(-1)) && rules.canPause(at: day))
+        var strict = AccessWindow(start: "00:20", end: "01:40", days: [0], limitMinutes: 20,
+                                  extraSlots: [TimeSlot(start: "23:10", end: "23:59", days: [6])])
+        precondition(strict.isNoLooser(than: rules.common, for: key), "Sunday wrap")
+        var shifted = strict
+        shifted.end = "02:01"
+        precondition(!shifted.isNoLooser(than: rules.common, for: key))
+        shifted = strict
+        shifted.days = [1]
+        precondition(!shifted.isNoLooser(than: rules.common, for: key), "same duration moved to another day")
+        var exclusions = rules.common
+        exclusions.scheduleMode = .block
+        precondition(!shifted.isNoLooser(than: exclusions, for: key), "second slot intersects a legacy exclusion")
+        shifted.extraSlots = []
+        precondition(shifted.isNoLooser(than: exclusions, for: key))
+        precondition(rules.request(.save, key: key, window: strict, now: now))
+        precondition(rules.pendingChanges == nil && rules.window(for: key) == strict)
+        var relaxed = strict
+        relaxed.backgroundAudio = false
+        precondition(rules.request(.save, key: key, window: relaxed, now: now))
+        precondition(rules.pendingChanges?[key]?.kind == .save && rules.window(for: key) == strict)
+        precondition(rules.request(.reset, key: key, now: now.addingTimeInterval(30)))
+        precondition(rules.pendingChanges?[key]?.at == day.timeIntervalSince1970 + 30)
+        strict.limitMinutes = 10
+        precondition(rules.request(.save, key: key, window: strict, now: now.addingTimeInterval(35)))
+        precondition(rules.pendingChanges == nil && rules.window(for: key) == strict)
+        precondition(rules.request(.remove, key: Rules.seriesKey, now: now))
+        precondition(rules.request(.unlock, key: "unlock", now: now.addingTimeInterval(30)))
+        precondition(rules.request(.reset, key: key, now: now.addingTimeInterval(45)))
+        precondition(rules.pendingChanges?.count == 3)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("test.json")
+        try rules.write(to: file, replacing: Rules())
+        precondition(Rules.read(from: file, now: day.addingTimeInterval(-1), session: "second") == rules)
+        let removed = Rules.read(from: file, now: day, session: "second")!
+        precondition(removed.series == nil && removed.locked && removed.lastPauseAt == rules.lastPauseAt)
+        var stale = rules
+        stale.apps.append("sample.game")
+        do {
+            try stale.write(to: file, replacing: rules)
+            preconditionFailure("Stale writes must not restore a removed target")
+        } catch { precondition((error as NSError).domain == "TimeBack") }
+        let unlocked = Rules.read(from: file, now: day.addingTimeInterval(30), session: "second")!
+        precondition(unlocked.enabled && !unlocked.locked && unlocked.pendingChanges?[key]?.kind == .reset)
+        let done = Rules.read(from: file, now: day.addingTimeInterval(45), session: "second")!
+        precondition(done.window(for: key) == done.common && done.pendingChanges == nil)
+        let control = folder.appendingPathComponent("network-enabled.json")
+        for automatic in [false, true] {
+            let batch = folder.appendingPathComponent("case-\(automatic).json")
+            var removal = rules
+            precondition(removal.request(.remove, key: key, now: now))
+            try removal.write(to: batch, replacing: Rules())
+            try JSONEncoder().encode(["enabled": true, "automatic": automatic]).write(to: control)
+            let result = Rules.read(from: batch, now: day, session: "second")!
+            precondition(result.domains.isEmpty && !result.locked)
+            let flags = try JSONDecoder().decode([String: Bool].self, from: Data(contentsOf: control))
+            precondition(flags["enabled"] == !automatic)
+        }
+        print("PASS: weekly coverage, audio, rolling pauses, independent edits, reboot, deadlines and concurrent writes")
+    }
+
     #if TEST_DESKTOP_BRIDGE && DEBUG_PREVIEW
     // Compile with the desktop sources listed in native/build.sh and both
     // -D DEBUG_PREVIEW -D TEST_DESKTOP_BRIDGE. No NSApplication or live service.
@@ -142,6 +219,33 @@ import Foundation
             precondition(model.rules == before && model.names == names && model.paths == paths)
             return draft["id"] as! String
         }
+        @MainActor func delayed(_ action: String, _ key: String, _ window: [String: Any]? = nil) async throws {
+            let before = model.rules, now = Date().timeIntervalSince1970
+            var payload: [String: Any] = ["key":key]
+            payload["window"] = window
+            _ = try await bridge.perform(action, payload)
+            let pending = model.rules.pendingChanges![key]!
+            precondition(pending.at >= now + 86400)
+            precondition(action == "unlock" ? pending.kind == .unlock : action == pending.kind.rawValue + "Target")
+            var expected = before
+            expected.pendingChanges = [key:pending]
+            precondition(model.rules == expected)
+            _ = try await bridge.perform("cancelChange", ["key":key])
+            precondition(model.rules == before)
+            await reject("cancelChange", ["key":key])
+        }
+        await reject("persistLock")
+        model.rules.enabled = true
+        model.rules.lockedBoot = "preview-session"
+        model.rules.lastPauseAt = Date().timeIntervalSince1970 - 2000
+        model.rules.pauseUntil = model.rules.lastPauseAt! + 900
+        var expectedUpgrade = model.rules
+        expectedUpgrade.persistentLock = true
+        await reject("lock")
+        _ = try await bridge.perform("persistLock", [:])
+        precondition(model.rules == expectedUpgrade && !model.emergencyAvailable)
+        await reject("persistLock")
+        model.rules = initial
         // Explicit state is idempotent and legacy schedules survive a timer edit.
         for value in [true, true, false, false] {
             _ = try await bridge.perform("toggle", ["enabled": value])
@@ -167,14 +271,18 @@ import Foundation
         _ = try await bridge.perform("saveTarget", ["key": key, "window": old])
         _ = try await bridge.perform("lock", [:])
         precondition(model.locked)
+        _ = try await bridge.perform("vpnGuard", ["enabled": true])
+        precondition(model.rules.vpnGuard == true && model.locked)
         let before = model.rules
         await reject("toggle", ["enabled": false])
-        await reject("resetTarget", ["key": key])
-        await reject("removeTarget", ["key": key])
-        await reject("saveTarget", ["key": key, "window": rule])
-        await reject("saveTarget", ["key": "common", "window": old])
-        await reject("saveTarget", ["key": "common", "window": multiple])
-        await reject("saveTarget", ["key": key, "window": multiple])
+        try await delayed("unlock", "unlock")
+        try await delayed("resetTarget", key)
+        try await delayed("removeTarget", key)
+        try await delayed("saveTarget", key, rule)
+        try await delayed("saveTarget", "common", multiple)
+        try await delayed("saveTarget", key, multiple)
+        await reject("removeTarget", ["key": "common"])
+        await reject("saveTarget", ["key": key, "window": malformed])
         await reject("vpnGuard", ["enabled": false])
         await reject("disconnectSites")
         for host in ["YOUTUBE.com.", "*.youtube.com", "https://music.youtube.com/watch",
@@ -200,7 +308,7 @@ import Foundation
         precondition(model.rules == expected && model.locked)
         await reject("commitAddition", commit)
         await reject("addSite", ["value": "b.test"])
-        await reject("saveTarget", ["key": newKey, "window": rule])
+        try await delayed("saveTarget", newKey, rule)
 
         let batch: [String: Any] = ["kind": "video", "ids": ["youtube.com", "tiktok.com", "twitch.tv", "twitch.tv"]]
         let video = try await prepare("addPreset", batch, ["domain:tiktok.com", "domain:twitch.tv"])
@@ -209,7 +317,8 @@ import Foundation
         precondition(model.rules.schedules?["domain:tiktok.com"] == nil)
         precondition(model.rules.window(for: "domain:twitch.tv").limitMinutes == 25)
         precondition(model.rules.window(for: "domain:twitch.tv").slots.count == 2)
-        await reject("saveTarget", ["key": "domain:twitch.tv", "window": old])
+        _ = try await bridge.perform("saveTarget", ["key": "domain:twitch.tv", "window": old])
+        precondition(model.rules.window(for: "domain:twitch.tv").limitMinutes == 10 && model.rules.pendingChanges == nil)
         precondition(model.rules.window(for: key) == before.window(for: key))
 
         let app = FoundGame(id: "sample.game", name: "Game", path: "/demo.app")
@@ -222,6 +331,9 @@ import Foundation
         await reject("addPreset", choice)
         let paused = try await prepare("addSite", ["value": "last.test"], ["domain:last.test"])
         _ = try await bridge.perform("emergency", [:])
+        try await delayed("saveTarget", key, rule)
+        _ = try await bridge.perform("saveTarget", ["key": "common", "window": old])
+        precondition(model.rules.common.limitMinutes == 10 && model.rules.pendingChanges == nil)
         await reject("commitAddition", ["id": paused, "windows": [:]])
         let all = try await prepare("addSite", ["value": "*"], ["domain:*"])
         _ = try await bridge.perform("commitAddition", ["id": all, "windows": [:]])
@@ -239,10 +351,17 @@ import Foundation
         await reject("commitAddition", ["id":draftID, "windows":[series:old, "domain:no.test":rule]])
         _ = try await bridge.perform("commitAddition", ["id":draftID,"windows":[series:old]])
         precondition(model.rules.series == true && model.rules.window(for:series).limitMinutes == 10)
-        await reject("saveTarget", ["key":series,"window":rule])
-        await reject("removeTarget", ["key":series])
-        await reject("resetTarget", ["key":series])
+        try await delayed("saveTarget", series, rule)
+        try await delayed("removeTarget", series)
+        try await delayed("resetTarget", series)
         await reject("addSeries")
+        for (action, key) in [("addMovies", Rules.moviesKey), ("addShorts", Rules.shortsKey)] {
+            let id = try await prepare(action, [:], [key])
+            _ = try await bridge.perform("commitAddition", ["id":id, "windows":[key:old]])
+            precondition(model.rules.categoryKeys.contains(key) && model.rules.window(for: key).limitMinutes == 10)
+            await reject(action)
+            try await delayed("removeTarget", key)
+        }
         model.rules = Rules()
         _ = try await bridge.perform("addSeries", [:])
         precondition(model.rules.domains.isEmpty && model.rules.series == true)
@@ -256,8 +375,21 @@ import Foundation
         _ = try await bridge.perform("addSeries", [:])
         _ = try await bridge.perform("lock", [:])
         precondition(model.locked)
-        print("PASS: series-only lock, isolation and immutable series settings")
-        print("PASS: DesktopDelegate.perform toggle, legacy hours, immutable rules, atomic additions, stale drafts, aliases, presets")
+        _ = try await bridge.perform("removeTarget", ["key":series])
+        _ = try await bridge.perform("unlock", [:])
+        model.rules.applyDueChanges(at: Date().addingTimeInterval(86401))
+        precondition(model.rules.enabled && !model.locked && !model.rules.hasTargets && model.rules.pendingChanges == nil)
+        model.rules = before
+        _ = try await bridge.perform("unlock", [:])
+        let deadline = model.rules.pendingChanges!["unlock"]!.at
+        precondition(model.rules.request(.remove, key: key, now: Date(timeIntervalSince1970: deadline - 86000)))
+        model.rules.applyDueChanges(at: Date(timeIntervalSince1970: deadline))
+        await reject("lock")
+        _ = try await bridge.perform("cancelChange", ["key":key])
+        _ = try await bridge.perform("lock", [:])
+        precondition(model.locked)
+        print("PASS: category isolation, cancellable changes and relock after unlock")
+        print("PASS: DesktopDelegate.perform toggle, legacy hours, atomic additions, stale drafts, aliases, presets")
     }
     #endif
 }

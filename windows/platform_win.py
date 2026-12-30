@@ -2,6 +2,7 @@
 import ctypes
 from ctypes import wintypes as w
 from pathlib import Path
+import ntpath
 import os
 import subprocess
 import sys
@@ -27,20 +28,58 @@ def pythonw():
     return str(candidate if candidate.exists() else Path(sys.executable))
 
 
+def is_own_executable(path):
+    # Compare file identities as well as normalized paths (junctions, short
+    # names, hard links). A different installation of Python is a valid target.
+    for own in (sys.executable, pythonw()):
+        if ntpath.normcase(ntpath.normpath(path)) == ntpath.normcase(ntpath.normpath(own)):
+            return True
+        try:
+            if os.path.samefile(path, own):
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def start_agent():
     subprocess.Popen([pythonw(), str(ROOT / 'windows/agent.py')], cwd=str(ROOT),
                      creationflags=0x00000008 | 0x00000200, close_fds=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def single_instance():
+def _mutex(name):
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)
     kernel.CreateMutexW.argtypes = [ctypes.c_void_p, w.BOOL, w.LPCWSTR]
     kernel.CreateMutexW.restype = w.HANDLE
-    handle = kernel.CreateMutexW(None, False, 'Local\\TimeBack.Agent')
+    handle = kernel.CreateMutexW(None, False, name)
     if not handle:
         raise ctypes.WinError(ctypes.get_last_error())
     return handle, ctypes.get_last_error() != 183
+
+
+def single_instance():
+    return _mutex('Local\\TimeBack.Agent')
+
+
+def _editor_name(pid):
+    return f'Local\\TimeBack.Editor.{pid}'
+
+
+def register_editor():
+    # Held for this process's lifetime. PID scope matters for source installs,
+    # where unrelated apps can launch with exactly the same Python executable.
+    return _mutex(_editor_name(os.getpid()))[0]
+
+
+def _is_editor(kernel, pid):
+    kernel.OpenMutexW.argtypes = [w.DWORD, w.BOOL, w.LPCWSTR]
+    kernel.OpenMutexW.restype = w.HANDLE
+    handle = kernel.OpenMutexW(0x00100000, False, _editor_name(pid))  # SYNCHRONIZE
+    if not handle:
+        return False
+    kernel.CloseHandle(handle)
+    return True
 
 
 def check_apps(paths, observe):
@@ -77,13 +116,14 @@ def check_apps(paths, observe):
                 name = ctypes.create_unicode_buffer(size.value)
                 if kernel.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
                     actual = os.path.normcase(os.path.abspath(name.value))
+                    observed = [watched[p] for p in watched_folders if actual.startswith(p.rstrip('\\/') + os.sep)]
                     if actual in watched:
-                        running.add(watched[actual])
-                    for folder in watched_folders:
-                        if actual.startswith(folder.rstrip('\\/') + os.sep):
-                            running.add(watched[folder])
-                    matches_folder = any(actual.startswith(p.rstrip('\\/') + os.sep) for p in folders)
-                    if actual in targets or matches_folder:
+                        observed.append(watched[actual])
+                    block = actual in targets or any(actual.startswith(p.rstrip('\\/') + os.sep) for p in folders)
+                    if (block or observed) and _is_editor(kernel, pid.value):
+                        return True
+                    running.update(observed)
+                    if block:
                         user.PostMessageW(hwnd, 0x0010, 0, 0)
                         waiting.add(Path(name.value).name)
             finally:
@@ -127,5 +167,7 @@ def foreground_activity(paths):
         normalized = os.path.normcase(os.path.abspath(target))
         if path == normalized or (os.path.isdir(normalized) and path.startswith(normalized.rstrip('\\/') + os.sep)):
             matched.append(target)
+    if matched and _is_editor(kernel, pid.value):
+        matched, path = [], ''
     browser = {'chrome.exe': 'chrome', 'msedge.exe': 'edge', 'firefox.exe': 'firefox'}.get(os.path.basename(path))
     return dict(updated=time.time(), app=path, matchedApps=matched, browser=browser, locked=locked_screen)

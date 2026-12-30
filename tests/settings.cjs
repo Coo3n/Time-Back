@@ -32,7 +32,8 @@ async function check(browser, platform) {
       else if(action==='connectSites')s.systemSites={connected:true,canDisconnect:true};
       else if(action==='disconnectSites'&&!s.locked)s.systemSites={connected:false,canDisconnect:false};
       else if(action==='toggle'&&!s.locked)s.rules.enabled=payload.enabled;
-      else if(mac&&action==='vpnGuard'&&!s.locked)s.rules.vpnGuard=payload.enabled;
+      else if(mac&&action==='vpnGuard'&&(!s.locked||payload.enabled))s.rules.vpnGuard=payload.enabled;
+      else if(action==='lock'){s.locked=s.rules.enabled=s.rules.persistentLock=true}
       else if(mac&&['automationSettings','requestSafariAccess','approveNetwork'].includes(action))return {};
       else if(!['browserSetup','close','minimize'].includes(action))throw Error('Unsupported: '+action);
       return {ok:true};
@@ -214,7 +215,7 @@ async function check(browser, platform) {
     await row('guard').click();await picture('vpn');
     await el('.overlay .switch').click();await last('vpnGuard');
     assert.equal(await p.evaluate(()=>fixture.rules.vpnGuard),false);
-    await el('.overlay .secondary').click();await last('automationSettings');
+    await el('.guard-page>.secondary').click();await last('automationSettings');
     await back();
   }
   await p.evaluate(async()=>{fixture.backgroundReady=fixture.proxyReady=false;await refresh()});
@@ -225,10 +226,26 @@ async function check(browser, platform) {
   await el('#togglePower').click();await last('toggle');
   assert.equal(await p.evaluate(()=>fixture.rules.enabled),false);
   await p.evaluate(async()=>{fixture.locked=fixture.rules.enabled=true;await refresh()});
-  assert.equal(await el('#homeAdd').isDisabled(),!mac);
+  assert.ok(await el('#homeAdd').isEnabled());
   await gear.click();
   if(mac) {
-    await row('guard').click();assert.ok(await el('.overlay .switch').isDisabled());await back();
+    await row('guard').click();
+    const guard=el('.guard-page .switch'),changes=()=>p.evaluate(()=>calls.filter(v=>v==='vpnGuard').length);
+    const before=await changes();
+    assert.ok(await guard.isEnabled());
+    await guard.click();
+    assert.match(await overlay.innerText(),/скроет браузер/);
+    assert.match(await overlay.innerText(),/снятия замка/);
+    await picture('confirm-guard');
+    await el('.guard-confirm .secondary').click();
+    assert.equal(await changes(),before);
+    assert.ok(await guard.isEnabled());
+    await guard.click();await el('.guard-confirm .primary').click();
+    assert.equal(await changes(),before+1);
+    assert.ok(await guard.isChecked());
+    assert.ok(await guard.isDisabled());
+    assert.ok(await el('.guard-confirm').isHidden());
+    await back();
   }
   await row('summary').click();
   assert.ok(await filterSwitch.isChecked());
@@ -241,6 +258,25 @@ async function check(browser, platform) {
   assert.ok(await el('.sites-page .locked-note').isVisible());
   await picture('sites-locked-conflict');
   await p.keyboard.press('Escape');assert.ok(!await overlay.isVisible());
+  if(mac){
+    await p.evaluate(async()=>{
+      fixture.locked=fixture.rules.enabled=false;
+      delete fixture.rules.vpnGuard;
+      fixture.systemSites={connected:true,canDisconnect:true};
+      calls.length=0;await refresh();
+    });
+    await el('#lockAll').click();
+    assert.match(await el('.confirm-copy').innerText(),/24 часа/);
+    await el('.confirm-sheet .primary').click();
+    assert.match(await el('.confirm-copy').innerText(),/скроет браузер/);
+    await p.keyboard.press('Escape');
+    assert.deepEqual(await p.evaluate(()=>calls),[]);
+    await el('#lockAll').click();
+    await el('.confirm-sheet .primary').click();
+    await el('.confirm-sheet .primary').click();
+    assert.deepEqual(await p.evaluate(()=>calls),['vpnGuard','lock']);
+    assert.equal(await p.evaluate(()=>fixture.rules.vpnGuard),true);
+  }
   assert.deepEqual(faults,[]);
   console.log('PASS',wk?'WebKit':'Chrome',platform,'settings, counters, network controls, service, lock, window buttons');
   await p.close();

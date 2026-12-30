@@ -67,7 +67,7 @@ final class BrowserActivity {
             }
         }
     }
-    private var last: (pid: pid_t, window: Int, date: Date, key: String?, domains: [String], series: Bool)?
+    private var last: (pid: pid_t, window: Int, date: Date, key: String?, domains: [String], category: String?)?
 
     static func target(_ address: String, _ domains: [String]) -> String? {
         guard let url = URL(string: address), ["http","https"].contains(url.scheme?.lowercased() ?? ""),
@@ -110,8 +110,8 @@ final class BrowserActivity {
         let enabled = rules?.enabled == true
         let tracked = enabled && rules?.apps.contains(id) == true && (rules?.window(for:"app:" + id).limitMinutes ?? 0) > 0
         let domains = rules?.domains ?? []
-        let seriesBudget = rules?.series == true && (rules?.window(for: Rules.seriesKey).limitMinutes ?? 0) > 0
-        let needsTab = enabled && browser != nil && (seriesBudget || domains.contains { domain in
+        let budgets = Set((rules?.categoryKeys ?? []).filter { (rules?.window(for: $0).limitMinutes ?? 0) > 0 })
+        let needsTab = enabled && browser != nil && (!budgets.isEmpty || domains.contains { domain in
             (rules?.window(for: "domain:" + domain).limitMinutes ?? 0) > 0
         })
         let window = !locked && (tracked || needsTab) ? Self.window(front) : nil
@@ -135,7 +135,7 @@ final class BrowserActivity {
            (0..<2).contains(now.timeIntervalSince(last.date)) {
             data["tabStatus"] = "ok"
             data["tabTarget"] = last.key
-            if seriesBudget && last.series { data["seriesActive"] = true }
+            if let category = last.category, budgets.contains(category) { data[String(category.dropFirst("category:".count)) + "Active"] = true }
             data["tabUpdated"] = last.date.timeIntervalSince1970
         } else {
             last = nil
@@ -148,19 +148,19 @@ final class BrowserActivity {
             let events = BrowserEvents(pid:pid, safari:browser == "safari")
             let status: String
             let key: String?
-            let series: Bool
+            let category: String?
             do {
                 try events.authorize()
-                let page = try events.selectedPage(checkSeries: seriesBudget)
+                let page = try events.selectedMedia(checking: budgets)
                 let address = page?.address
-                series = page?.isSeries == true
+                category = page?.category
                 key = address.flatMap { Self.target($0, domains) }.flatMap { target in
                     (rules?.window(for:target).limitMinutes ?? 0) > 0 ? target : nil
                 }
                 status = address == nil ? "inactive" : "ok"
-            } catch BrowserEvents.Issue.gone { status = "inactive"; key = nil; series = false }
-              catch BrowserEvents.Issue.denied { status = "denied"; key = nil; series = false }
-              catch { status = "unavailable"; key = nil; series = false }
+            } catch BrowserEvents.Issue.gone { status = "inactive"; key = nil; category = nil }
+              catch BrowserEvents.Issue.denied { status = "denied"; key = nil; category = nil }
+              catch { status = "unavailable"; key = nil; category = nil }
             DispatchQueue.main.async {
                 self.inflight.remove(pid)
                 let current = NSWorkspace.shared.frontmostApplication
@@ -168,13 +168,15 @@ final class BrowserActivity {
                     && !Self.locked && (0..<1.5).contains(Date().timeIntervalSince(now))
                 self.access.record(status, browser: browser, current: valid, now: Date())
                 guard valid else { return }
-                self.last = status == "ok" ? (pid, window, now, key, domains, series) : nil
+                self.last = status == "ok" ? (pid, window, now, key, domains, category) : nil
                 var result = initial
                 result["tabAccess"] = self.access.status
                 result["tabStatus"] = status
                 result["tabUpdated"] = now.timeIntervalSince1970
                 result["tabTarget"] = key
-                result["seriesActive"] = series
+                for key in budgets {
+                    result[String(key.dropFirst("category:".count)) + "Active"] = category == key
+                }
                 publish(result)
             }
         }

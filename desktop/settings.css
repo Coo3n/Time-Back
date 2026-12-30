@@ -30,8 +30,21 @@
 }
 .device .preferences .connection-intro {margin:0 5px 12px}
 .preferences .connection-copy small {margin-top:3px;line-height:1.35}
+.lock-page .change-list {background:var(--panel);border-radius:14px;padding:0 8px;margin-top:12px}
+.lock-page .change-row {
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  padding:10px 0 10px 4px;font-size:14px;overflow-wrap:anywhere
+}
+.change-row+.change-row {border-top:1px solid var(--line)}
+.change-row strong {font-weight:550}
+.change-row small {display:block;font-size:12px;line-height:16px;color:var(--muted);margin-top:3px}
 .device .preferences .locked-note {color:var(--blue)}
 .preferences .guard-detail {white-space:pre-line}
+.preferences .guard-confirm[hidden] {display:none}
+.preferences .guard-confirm {padding-top:12px}
+.lock-page .persist-confirm[hidden] {display:none}
+.device .lock-page .connection-intro {margin-bottom:0}
+.device .lock-page .persist-confirm {padding-top:12px}
 .preferences .wide {margin:12px 0 0;font-size:13px;min-height:42px;border-radius:var(--control-radius)}
 .preferences>.header-link {margin-top:8px}
 .preferences summary,.confirm-sheet summary {

@@ -114,12 +114,12 @@ body.native .chrome button:enabled:hover{box-shadow:inset 0 0 0 3px #0003}
 .dialog-shade{background:#0306119e}
 .choice{border-color:var(--line)}
 .choice input{accent-color:var(--blue)}
-.appicon.series-mark svg{width:74%;height:74%}
-.device .series-choice{flex:none;padding:10px 12px;margin-bottom:18px;border-radius:12px;background:var(--panel);gap:10px}
-.device .series-choice:enabled:hover,.device .series-choice:focus-visible{background:var(--hover)}
-.device .series-choice .preset-copy>span{font-size:12px}
-.device .series-choice .preset-chevron{width:20px;height:20px}
-.device .series-choice+.connection-intro{margin:0 0 7px}
+.appicon.category-mark svg{width:74%;height:74%}
+.device .category-choice{flex:none;padding:10px 12px;margin-bottom:18px;border-radius:12px;background:var(--panel);gap:10px}
+.device .category-choice:enabled:hover,.device .category-choice:focus-visible{background:var(--hover)}
+.device .category-choice .preset-copy>span{font-size:12px}
+.device .category-choice .preset-chevron{width:20px;height:20px}
+.device .category-choice+.connection-intro{margin:0 0 7px}
 .toast{background:var(--action);color:var(--on-action);box-shadow:0 4px 16px #0005}
 .overlay .connection-row.read-only{opacity:1}
 .device .header-link:hover{color:var(--action)}

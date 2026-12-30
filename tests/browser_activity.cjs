@@ -13,7 +13,7 @@ async function browser(userAgent) {
              postMessage:m=>messages.push(m),disconnect(){disconnect()}}),onStartup:event,onInstalled:event},
     alarms:{create(){},onAlarm:event}
   };
-  const ctx=vm.createContext({chrome:api,navigator:{userAgent},URL,setInterval(){},Date:{now:()=>now}});
+  const ctx=vm.createContext({chrome:api,navigator:{userAgent},URL,setTimeout,clearTimeout,setInterval(){},Date:{now:()=>now}});
   vm.runInContext(source,ctx);
   const send=async()=>{await vm.runInContext("applyRules({targets:[{domain:'youtube.com',blocked:false}],healthy:true})",ctx);
                        await vm.runInContext('pulse()',ctx);return messages.at(-1)};
@@ -28,6 +28,30 @@ async function browser(userAgent) {
   tab.url='https://www.youtube-nocookie.com/embed/1';tab.audible=true;
   const alias=await send();assert.equal(alias.tabs.length,1,'alias maps to a selected domain');
   assert.equal(alias.observedAt,now/1000);
+  // Meter a single active category even when two other categories are
+  // blocked. No titles or hosts of unlisted mirrors leave the browser.
+  const calls = [];
+  api.runtime.getURL = name=>'chrome-extension://fixture/'+name;
+  api.tabs.sendMessage = async (id, message)=>{
+    calls.push(message);
+    return message.categories?.includes('movies') ? 'movies' : false;
+  };
+  tab.url='https://unlisted.test/play/123';tab.windowId=1;tab.id=42;
+  await ctx.applyRules({targets:[],healthy:true,enabled:true,
+    series:{blocked:true},shorts:{blocked:true},movies:{blocked:false,settings:{limitMinutes:30}}});
+  await ctx.pulse();
+  const active = messages.at(-1);
+  assert.equal(active.moviesActive,true);
+  assert.equal(active.shortsActive,undefined);
+  assert.equal(active.moviesSupported && active.shortsSupported,true);
+  assert.doesNotMatch(JSON.stringify(active),/unlisted|play\/123/);
+  assert.deepEqual(Object.keys(calls[0].redirects).sort(),['series','shorts']);
+  assert.deepEqual(Array.from(calls[1].categories),['movies']);
+  const before = calls.length;
+  await ctx.applyRules({targets:[],healthy:true,enabled:false,shorts:{blocked:true}});
+  await ctx.pulse();
+  assert.equal(calls.length,before);
+  assert.equal(messages.at(-1).moviesActive,undefined);
   let release;
   await vm.runInContext("applyRules({targets:[{domain:'youtube.com',blocked:false}],healthy:true})",ctx);
   api.tabs.query=()=>new Promise(resolve=>{release=resolve});

@@ -66,6 +66,43 @@ struct AccessWindow: Codable, Equatable {
 
     var hasRestriction: Bool { scheduleEnabled != false || (limitMinutes ?? 0) > 0 }
 
+    // Compare the union of actual local minutes, not total duration or slot
+    // count. A Sunday window can end on Monday, in the next calendar week.
+    private var allowedMinutes: IndexSet {
+        let day = 1440, week = 7 * day
+        let all = IndexSet(integersIn: 0..<week)
+        if scheduleEnabled == false { return all }
+        func minute(_ time: String) -> Int {
+            (Int(time.prefix(2)) ?? 0) * 60 + (Int(time.suffix(2)) ?? 0)
+        }
+        var minutes = IndexSet()
+        for slot in slots {
+            let start = minute(slot.start), end = minute(slot.end)
+            for weekday in slot.days {
+                let offset = day * weekday
+                let stop = offset + end + (end < start ? day : 0)
+                minutes.insert(integersIn: (offset + start)..<min(stop, week))
+                if stop > week { minutes.insert(integersIn: 0..<(stop - week)) }
+            }
+        }
+        return scheduleMode == .block ? all.subtracting(minutes) : minutes
+    }
+
+    func isNoLooser(than old: AccessWindow, for key: String, inheritedBy hosts: [String] = []) -> Bool {
+        guard valid, old.valid else { return false }
+        if let oldLimit = old.limitMinutes, oldLimit > 0 {
+            guard let limitMinutes, limitMinutes > 0, limitMinutes <= oldLimit else { return false }
+            // Same YouTube fallback as shared.policy.effective. A common rule
+            // affects only sites that don't have their own override.
+            let sites = key.hasPrefix("domain:") ? [String(key.dropFirst(7))] : hosts
+            for site in sites {
+                let youtube = site == "youtube.com" || site.hasSuffix(".youtube.com")
+                if (old.backgroundAudio ?? youtube) && !(backgroundAudio ?? youtube) { return false }
+            }
+        }
+        return allowedMinutes.isSubset(of: old.allowedMinutes)
+    }
+
     func allows(_ date: Date) -> Bool {
         if scheduleEnabled == false { return true }
         let parts = Calendar.autoupdatingCurrent.dateComponents([.weekday, .hour, .minute], from: date)
@@ -83,6 +120,13 @@ struct AccessWindow: Codable, Equatable {
     }
 }
 
+struct PendingChange: Codable, Equatable {
+    enum Kind: String, Codable { case save, reset, remove, unlock }
+    let at: TimeInterval
+    let kind: Kind
+    let window: AccessWindow?
+}
+
 struct Rules: Codable, Equatable {
     var enabled = false
     var start = "19:30"
@@ -96,13 +140,31 @@ struct Rules: Codable, Equatable {
     var scheduleMode: ScheduleMode?
     var extraSlots: [TimeSlot]?
     var vpnGuard: Bool?
-    // One cross-site budget. Never put this key in the domain or proxy list.
+    // One cross-site budget per category. Never put these in the proxy list.
     static let seriesKey = "category:series"
+    static let moviesKey = "category:movies"
+    static let shortsKey = "category:shorts"
+    static let categoryNames = [seriesKey: "Сериалы", moviesKey: "Фильмы", shortsKey: "Короткие видео"]
     var series: Bool?
+    var movies: Bool?
+    var shorts: Bool?
+    var categoryKeys: [String] {
+        var keys = [String]()
+        if series == true { keys.append(Self.seriesKey) }
+        if movies == true { keys.append(Self.moviesKey) }
+        if shorts == true { keys.append(Self.shortsKey) }
+        return keys
+    }
+    var hasTargets: Bool { !apps.isEmpty || !domains.isEmpty || !categoryKeys.isEmpty }
     var schedules: [String: AccessWindow]?
     var lockedBoot: String?
     var emergencyDay: String?
     var pauseUntil: Double?
+    var persistentLock: Bool?
+    var pendingChanges: [String: PendingChange]?
+    var lastPauseAt: Double?
+    var locked: Bool { enabled && (persistentLock == true || lockedBoot != nil) }
+    static let delay: TimeInterval = 24 * 60 * 60
 
     // Both the agent and the editor must use the same boot identifier.
     // A rules file's modification time can change independently of a reboot.
@@ -121,11 +183,31 @@ struct Rules: Codable, Equatable {
     }()
 
     mutating func releaseAfterRestart(session: String?) -> Bool {
-        guard let session, let lockedBoot, lockedBoot != session else { return false }
-        self.lockedBoot = nil
+        guard persistentLock != true, let session, let lockedBoot, lockedBoot != session else { return false }
+        unlock()
         enabled = false
+        if lastPauseAt == nil, let pauseUntil { lastPauseAt = pauseUntil - 900 }
         pauseUntil = nil
         return true
+    }
+
+    private mutating func unlock() {
+        lockedBoot = nil
+        persistentLock = nil
+        _ = cancelChange("unlock")
+    }
+
+    func canPause(at date: Date) -> Bool {
+        guard !paused(at: date) else { return false }
+        if let began = lastPauseAt ?? pauseUntil.map({ $0 - 900 }) {
+            return date.timeIntervalSince1970 >= began + Self.delay
+        }
+        return emergencyDay != Self.dayKey(date)
+    }
+
+    static func dayKey(_ date: Date) -> String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     func paused(at date: Date) -> Bool {
@@ -163,10 +245,15 @@ struct Rules: Codable, Equatable {
         copy.apps = apps
         copy.domains = domains
         var keys = newApps.map { "app:" + $0 } + newDomains.map { "domain:" + $0 }
-        if series != true && next.series == true {
-            guard next.window(for: Self.seriesKey).hasRestriction else { return false }
-            keys.append(Self.seriesKey)
-            copy.series = series
+        for key in next.categoryKeys where !categoryKeys.contains(key) {
+            guard next.window(for: key).hasRestriction else { return false }
+            keys.append(key)
+            switch key {
+            case Self.seriesKey: copy.series = series
+            case Self.moviesKey: copy.movies = movies
+            case Self.shortsKey: copy.shorts = shorts
+            default: return false
+            }
         }
         for key in keys {
             guard schedules?[key] == nil else { return false }
@@ -185,6 +272,132 @@ struct Rules: Codable, Equatable {
 
 }
 
+extension Rules {
+    // Store only the changed field. A future release must never restore a
+    // stale copy of another target, the lock or a spent emergency pause.
+    mutating func request(_ kind: PendingChange.Kind, key: String, window proposed: AccessWindow? = nil, now: Date) -> Bool {
+        let current = window(for: key)
+        let stricter: Bool
+        if kind == .unlock {
+            guard key == "unlock", locked, pendingChanges?[key] == nil else { return false }
+            stricter = false
+        } else {
+            guard key == "common" || categoryKeys.contains(key) ||
+                    (key.hasPrefix("app:") && apps.contains(String(key.dropFirst(4)))) ||
+                    (key.hasPrefix("domain:") && domains.contains(String(key.dropFirst(7)))) else { return false }
+            if kind == .save {
+                guard let proposed, proposed.canReplace(current) else { return false }
+                let sites = key == "common" && proposed.backgroundAudio != current.backgroundAudio
+                    ? domains.filter { schedules?["domain:" + $0] == nil } : []
+                stricter = proposed.isNoLooser(than: current, for: key, inheritedBy: sites)
+            } else {
+                guard key != "common" else { return false }
+                stricter = kind == .reset && common.isNoLooser(than: current, for: key)
+            }
+        }
+        let change = PendingChange(at: now.timeIntervalSince1970 + Self.delay, kind: kind, window: proposed)
+        if locked && !stricter {
+            if pendingChanges == nil { pendingChanges = [:] }
+            pendingChanges?[key] = change
+        } else {
+            _ = cancelChange(key)
+            apply(change, key: key)
+        }
+        return true
+    }
+
+    mutating func cancelChange(_ key: String) -> Bool {
+        guard pendingChanges?.removeValue(forKey: key) != nil else { return false }
+        if pendingChanges?.isEmpty == true { pendingChanges = nil }
+        return true
+    }
+
+    mutating func applyDueChanges(at date: Date) {
+        guard let due = pendingChanges?.filter({ $0.value.at <= date.timeIntervalSince1970 }) else { return }
+        for (key, change) in due.sorted(by: { $0.value.at < $1.value.at }) {
+            if cancelChange(key) { apply(change, key: key) }
+        }
+    }
+
+    private mutating func apply(_ change: PendingChange, key: String) {
+        switch change.kind {
+        case .save:
+            guard let window = change.window, window.valid else { return }
+            if key == "common" {
+                start = window.start; end = window.end; days = window.days
+                scheduleEnabled = window.scheduleEnabled; limitMinutes = window.limitMinutes
+                backgroundAudio = window.backgroundAudio
+                scheduleMode = window.scheduleMode; extraSlots = window.extraSlots
+            } else {
+                if schedules == nil { schedules = [:] }
+                schedules?[key] = window
+            }
+        case .reset:
+            schedules?[key] = nil
+        case .remove:
+            switch key {
+            case Self.seriesKey: series = nil
+            case Self.moviesKey: movies = nil
+            case Self.shortsKey: shorts = nil
+            default:
+                if key.hasPrefix("app:") { apps.removeAll { $0 == key.dropFirst(4) } }
+                if key.hasPrefix("domain:") { domains.removeAll { $0 == key.dropFirst(7) } }
+            }
+            schedules?[key] = nil
+            if !hasTargets { unlock() }
+        case .unlock:
+            if key == "unlock" { unlock() }
+        }
+    }
+}
+
+extension Rules {
+    // Both the agent and the editor may wake at a deadline. Use a separate
+    // file for locking because an atomic rename changes the JSON file's inode.
+    // Never block the UI or overwrite a concurrent edit. The agent retries
+    // on its next tick and the editor prompts the user to retry stale edits.
+    func write(to file: URL, replacing base: Rules, automaticTransition: Bool = false) throws {
+        let fd = open(file.appendingPathExtension("lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        let conflict = NSError(domain: "TimeBack", code: 2, userInfo: [
+            NSLocalizedDescriptionKey: "Правила изменились. Повтори действие."
+        ])
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw conflict }
+        if FileManager.default.fileExists(atPath: file.path) {
+            let latest = try JSONDecoder().decode(Rules.self, from: Data(contentsOf: file))
+            if latest == self { return }
+            guard latest == base else { throw conflict }
+        }
+        try JSONEncoder().encode(self).write(to: file, options: .atomic)
+
+        // A scheduled removal can fire with the UI closed. Mirror the desktop
+        // bridge's automatic shutdown, preserving any manually connected filter.
+        if automaticTransition && base.enabled && !base.domains.isEmpty && (!enabled || domains.isEmpty) {
+            let control = file.deletingLastPathComponent().appendingPathComponent("network-enabled.json")
+            if let data = try? Data(contentsOf: control),
+               let flags = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               flags["enabled"] as? Bool == true, flags["automatic"] as? Bool == true {
+                try? JSONEncoder().encode(["enabled": false, "automatic": false]).write(to: control, options: .atomic)
+            }
+        }
+    }
+
+    static func read(from file: URL, now: Date, session: String?, legacy: URL? = nil) -> Rules? {
+        let data = (try? Data(contentsOf: file)) ?? legacy.flatMap { try? Data(contentsOf: $0) }
+        guard let data, let saved = try? JSONDecoder().decode(Rules.self, from: data) else { return nil }
+        var current = saved
+        _ = current.releaseAfterRestart(session: session)
+        current.applyDueChanges(at: now)
+        if current == saved { return saved }
+        do {
+            try current.write(to: file, replacing: saved, automaticTransition: true)
+            return current
+        } catch {
+            return (try? JSONDecoder().decode(Rules.self, from: Data(contentsOf: file))) ?? saved
+        }
+    }
+}
 
 struct AgentStatus: Codable {
     let updated: Double

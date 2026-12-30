@@ -4,7 +4,7 @@ from math import ceil
 from pathlib import PureWindowsPath
 
 from shared.policy import allowed_by_schedule, effective
-from windows.core import SERIES_KEY
+from windows.core import CATEGORIES, targets
 
 PREVIEWS = (300, 900, 1800)
 GRACE = 2  # Allow up to two missed one-second samples.
@@ -20,9 +20,7 @@ def countdowns(rules, usage, now):
     if start > horizon:
         return {}
     midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    keys = ['app:' + path for path in rules['apps']] + ['domain:' + host for host in rules['domains']]
-    if rules.get('series'):
-        keys.append(SERIES_KEY)
+    keys = targets(rules)
     active = set(usage.get('active', []))
     schedules = rules.get('schedules') or {}
     deadlines, result = {}, {}
@@ -76,12 +74,17 @@ def label(keys):
         sites = any(k.startswith('domain:') for k in keys)
         if apps and sites:
             return 'Сайты и приложения'
-        if SERIES_KEY in keys:
-            return 'Сериалы и приложения' if apps else 'Сайты и сериалы'
+        categories = [CATEGORIES[k] for k in keys if k in CATEGORIES]
+        if len(categories) > 1:
+            if apps:
+                return 'Категории и приложения'
+            return 'Сайты и категории' if sites else 'Категории'
+        if categories:
+            return categories[0] + ' и приложения' if apps else 'Сайты и ' + categories[0].lower()
         return 'Приложения' if apps else 'Сайты'
     key = keys[0]
-    if key == SERIES_KEY:
-        return 'Сериалы'
+    if key in CATEGORIES:
+        return CATEGORIES[key]
     if key.startswith('app:'):
         return PureWindowsPath(key[4:]).stem
     return 'Все сайты' if key == 'domain:*' else key[7:]

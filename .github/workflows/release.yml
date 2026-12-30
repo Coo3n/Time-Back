@@ -56,6 +56,9 @@ jobs:
       - name: Verify proxy, network recovery and concurrent calendar writes
         run: |
           python3 -B -m unittest discover -s tests -p 'test_*.py'
+          node tests/browser_series.cjs
+          node tests/browser_activity.cjs
+          node tests/browser_regression.cjs
           bash tests/verify_macos_services.sh
       - name: Build and verify Apple Silicon and Intel disk images
         shell: bash
@@ -96,7 +99,7 @@ jobs:
         run: |
           python -B -m unittest discover -s tests -p 'test_*proxy*.py'
           python -B -m unittest discover -s tests -p 'test_rules.py'
-          python -B -m unittest discover -s tests -p 'test_windows_warnings.py'
+          python -B -m unittest discover -s tests -p 'test_windows_*.py'
       - name: Create installer
         shell: pwsh
         env:

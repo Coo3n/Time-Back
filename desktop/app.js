@@ -71,8 +71,15 @@ function dismissToast(){
 function show(id){dismissToast();closeAddMenu(false);document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));if(id==='list')renderList();if(id==='presets')renderPresets()}
 function effective(key){const r=state.rules,s=r.schedules?.[key]||r;return{start:s.start??r.start,end:s.end??r.end,days:s.days??r.days,scheduleMode:s.scheduleMode||'allow',extraSlots:s.extraSlots||[],scheduleEnabled:s.scheduleEnabled!==false,limitMinutes:s.limitMinutes||0,backgroundAudio:s.backgroundAudio??(key==='domain:youtube.com'||key?.endsWith('.youtube.com'))}}
 const knownSites={'youtube.com':['YouTube','youtube'],'discord.com':['Discord','discord'],'twitch.tv':['Twitch','twitch']};
-const seriesKey='category:series',seriesTitle='Сериалы на любых сайтах';
-function names(key){if(key===seriesKey)return'Сериалы';if(key==='common')return'Общие правила';let value=key.slice(key.indexOf(':')+1);return key.startsWith('app:')?(state.names[value]||value.split(/[\\/]/).pop().replace(/\.exe$/i,'')):(value==='*'?'Все сайты':knownSites[value]?.[0]||value)}
+// A content rule shares one budget across sites. A preset adds whole domains.
+const categories={
+ 'category:series':{id:'series',action:'addSeries',name:'Сериалы',description:'Сериалы, аниме и дорамы',scope:'Часы и лимит общие для всех сериалов.',check:'Проверка сериалов'},
+ 'category:movies':{id:'movies',action:'addMovies',name:'Фильмы',description:'Страницы просмотра фильмов',scope:'Часы и лимит общие для всех фильмов.',check:'Проверка фильмов'},
+ 'category:shorts':{id:'shorts',action:'addShorts',name:'Короткие видео',description:'Shorts, Reels, VK Клипы и TikTok',scope:'Один лимит на Shorts, Reels, VK Клипы и TikTok.',check:'Короткие видео'}
+};
+function categoryKeys(){return Object.keys(categories).filter(key=>state.rules[categories[key].id])}
+function categoryBrowsers(key){return state.usage?.[categories[key].id+'Browsers']||[]}
+function names(key){if(categories[key])return categories[key].name;if(key==='common')return'Общие правила';let value=key.slice(key.indexOf(':')+1);return key.startsWith('app:')?(state.names[value]||value.split(/[\\/]/).pop().replace(/\.exe$/i,'')):(value==='*'?'Все сайты':knownSites[value]?.[0]||value)}
 function localDay(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function total(key){return state.usage?.date===localDay()?(state.usage.seconds?.[key]||0):0}
 function scheduleAllows(s,now=new Date()){
@@ -184,7 +191,7 @@ function tabIssue(){
  return u?.tabStatus==='checking'?'Подключение…':'Открой браузер';
 }
 function canShowRemaining(key){
- if(key===seriesKey)return counterReady()&&!seriesIssue();
+ if(categories[key])return counterReady()&&!categoryIssue(key);
  return counterReady()&&(!key.startsWith('domain:')||!state.rules.enabled||tabIssue()!=='Нет доступа'||!!state.usage.reasons?.[key]);
 }
 function displayRemaining(key){return canShowRemaining(key)?formatRemaining(remaining(key)):'—'}
@@ -194,8 +201,8 @@ function accessWarning(){
  if(denied.length)return 'Нет доступа к вкладкам: '+denied.map(browserName).join(', ');
  return tabIssue()==='Нет доступа'?'Разрешить доступ к вкладкам':'';
 }
-function keyList(){return[...(state.rules.series?[seriesKey]:[]),...state.rules.apps.map(id=>'app:'+id),...state.rules.domains.map(id=>'domain:'+id)]}
-function targetType(key){return key===seriesKey?'На любых сайтах':key.startsWith('app:')?'Приложение':'Сайт'}
+function keyList(){return[...categoryKeys(),...state.rules.apps.map(id=>'app:'+id),...state.rules.domains.map(id=>'domain:'+id)]}
+function targetType(key){return categories[key]?'По содержанию':key.startsWith('app:')?'Приложение':'Сайт'}
 function targetLabels(keys){
  // Include filtered-out targets so a name remains unambiguous in search results.
  const seen=new Set(),duplicates=new Set();
@@ -241,16 +248,16 @@ function siteEnforcementIssue(){
  return filter.problem||'';
 }
 // BrowserGuard uses localized app names. The activity counter and extension use browser ids.
-function seriesBrowserId(name){
+function browserIdentifier(name){
  const token=name.toLowerCase();
  if(/яндекс|yandex/.test(token))return 'yandex';
  return ['safari','chrome','edge','chromium','brave','opera','vivaldi'].find(id=>token.includes(id))||token;
 }
-function seriesIssue(){
- const r=state.rules,u=state.usage||{},s=effective(seriesKey);
+function categoryIssue(key){
+ const r=state.rules,u=state.usage||{},s=effective(key);
  if(!r.enabled||(r.pauseUntil||0)>Date.now()/1000||!s.scheduleEnabled&&!s.limitMinutes)return '';
  if(!state.backgroundReady||!usageIsLive(u))return 'Нет связи';
- const connected=u.seriesBrowsers||[];
+ const connected=categoryBrowsers(key);
  if(state.platform==='windows'){
   const active=['chrome','edge'].includes(u.browser)?u.browser:null;
   const matches=id=>active?id===active:['chrome','edge'].includes(id);
@@ -258,7 +265,7 @@ function seriesIssue(){
   return u.browsers?.some(matches)?'Обнови расширение':'Нужно расширение';
  }
  const statuses=Object.entries(state.systemSites?.browserStatus||{})
-  .filter(([name])=>!connected.includes(seriesBrowserId(name))).map(([,value])=>value);
+  .filter(([name])=>!connected.includes(browserIdentifier(name))).map(([,value])=>value);
  if(s.limitMinutes){
   for(const [id,value] of Object.entries(u.tabAccess||{}))if(!connected.includes(id))statuses.push(value);
   if(u.browser&&!connected.includes(u.browser)&&u.tabStatus)statuses.push(u.tabStatus);
@@ -279,7 +286,7 @@ function statusFor(key,left=appCountdown(key)){
  if((state.rules.pauseUntil||0)>Date.now()/1000)return 'Экстренная пауза';
  if(state.backgroundStarting)return 'Запуск…';
  if(!state.backgroundReady||s.limitMinutes&&!counterReady())return 'Нет связи';
- if(key===seriesKey){const issue=seriesIssue();if(issue)return issue}
+ if(categories[key]){const issue=categoryIssue(key);if(issue)return issue}
  if(!s.limitMinutes&&site){const issue=siteEnforcementIssue();if(issue)return issue}
  if(left)return 'До закрытия '+formatRemaining(left);
  if(!scheduleAllows(s))return 'Блокировка по расписанию';
@@ -329,21 +336,109 @@ function todayRow([key,name,type]){
  return row;
 }
 function ruleLabel(key,scope,status,value,detail){
- const action=state.locked?'Посмотреть':'Настроить';
- return [names(key),targetType(key),scope,action+' расписание и таймер',status,value,detail].filter(Boolean).join('. ');
+ const change=pendingFor(key);
+ return [names(key),targetType(key),scope,'Настроить расписание и таймер',status,value,detail,
+  change&&pendingText(change)].filter(Boolean).join('. ');
 }
 let locking=false,toggling=false,lockError='';
+function pendingFor(key){return state.rules.pendingChanges?.[key]}
+function changeTime(at){
+ return new Date(at*1000).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+}
+function pendingText(change){
+ const label={unlock:'Снятие замка',save:'Правка',remove:'Удаление',reset:'Общие правила'}[change.kind];
+ return label+' · '+changeTime(change.at);
+}
+function pendingSchedule(change){
+ const w=change.window;
+ if(change.kind!=='save'||!w)return '';
+ if(w.scheduleEnabled===false&&!w.limitMinutes)return 'Без ограничений';
+ return scheduleSummary(w)+(w.scheduleEnabled!==false&&w.limitMinutes?' · '+w.limitMinutes+' мин/день':'');
+}
+function changeResult(key,success){
+ const change=pendingFor(key);
+ if(change)toast(pendingText(change));
+ else if(success)toast(success,'success');
+}
+function showLock(){
+ const p=preferences('Замок и правки','lock-page');
+ const intro=settingsPart(p,'connection-intro');
+ const list=settingsPart(p,'change-list','','div');
+ let confirming=false;
+ const persist=button('Сохранять после перезагрузки','primary wide',()=>{
+  confirming=true;p.sync();cancelPersist.focus();
+ });
+ const confirmation=settingsPart(p,'buttons persist-confirm','','div');
+ const cancelPersist=button('Отмена','secondary',()=>{confirming=false;p.sync();persist.focus()});
+ const accept=button('Сохранить замок','primary');
+ confirmation.append(cancelPersist,accept);
+ settingsAction(p,accept,async()=>{
+  if(!confirming)return;
+  cancelPersist.disabled=true;
+  try{
+   await nativeCall('persistLock');
+   await refresh();
+   if(p.isConnected)p.querySelector('.head .header-link').focus();
+  }finally{cancelPersist.disabled=false}
+ });
+ const release=button('Снять замок через 24 ч','secondary wide release-lock');
+ p.append(persist,release);
+ const note=settingsPart(p,'settings-note','После снятия замка ограничения останутся включены.');
+ settingsAction(p,release,async()=>{
+  p.sync();
+  await nativeCall('unlock');
+  await refresh();
+ });
+ let signature='';
+ p.sync=()=>{
+  const pending=Object.entries(state.rules.pendingChanges||{}).sort((a,b)=>a[1].at-b[1].at||a[0].localeCompare(b[0]));
+  if(!state.locked&&!pending.length){p.remove();return}
+  const canPersist=state.locked&&!state.rules.persistentLock&&!pending.length;
+  if(!canPersist)confirming=false;
+  confirmation.hidden=!confirming;
+  persist.hidden=!canPersist||confirming;
+  persist.disabled=!!release.dataset.busy;
+  setText(intro,confirming?'Перезагрузка больше не снимет замок. Снять его можно через 24 часа после запроса.':
+   !state.locked?'Перед закреплением дождись применения правок или отмени их.':
+   (state.rules.persistentLock?'Замок сохраняется после перезагрузки.':'Замок действует до перезагрузки.')+
+   ' Ужесточить правила можно сразу, ослабить через 24 часа.');
+  release.hidden=confirming||!state.locked||!!pendingFor('unlock');
+  note.hidden=confirming||!state.locked;
+  const next=JSON.stringify(pending.map(([key,c])=>[key,c.at,c.kind]));
+  if(signature===next)return;
+  signature=next;list.replaceChildren();list.hidden=!pending.length;
+  for(const [key,change] of pending){
+   const row=settingsPart(list,'change-row','','div');
+   const copy=settingsPart(row,'','','span');
+   const title=key==='unlock'?'Снятие замка':names(key);
+   settingsPart(copy,'',title,'strong');
+   settingsPart(copy,'',key==='unlock'?changeTime(change.at):pendingText(change),'small');
+   const detail=pendingSchedule(change);
+   if(detail)settingsPart(copy,'',detail,'small');
+   const cancel=button('Отменить','header-link');
+   cancel.setAttribute('aria-label','Отменить · '+title);row.append(cancel);
+   settingsAction(p,cancel,async()=>{
+    await nativeCall('cancelChange',{key});
+    await refresh();
+    if(!p.isConnected)toast('Правка отменена','success');
+   });
+  }
+ };
+ p.sync();
+}
 async function lockAll(){
- if(!state||locking||toggling||state.locked||document.getElementById('lockAll').disabled)return;
+ if(!state||locking||toggling||document.getElementById('lockAll').disabled)return;
+ if(state.locked||Object.keys(state.rules.pendingChanges||{}).length)return showLock();
  locking=true;lockError='';
  try{
   const title=state.rules.enabled?'Закрепить правила?':'Включить и закрепить правила?';
-  if(!await confirmDialog(title,'До перезагрузки их нельзя изменить или отключить.','Закрепить'))return;
+  if(!await confirmDialog(title,'Замок сохранится после перезагрузки. Ослабить правила или снять замок можно через 24 часа после запроса.','Закрепить'))return;
+  if(!await chooseInitialGuard())return;
   renderHome();
   const result=await nativeCall('lock');
   await refresh();
   if(result?.notice)toast(result.notice);
- }catch(e){lockError=e.message}
+ }catch(e){lockError=e.message;await refresh()}
  finally{locking=false;renderHome()}
 }
 // Show the current or next uninterrupted span. Extend the week at both
@@ -379,7 +474,7 @@ function renderSchedule(s){
  const next=count>1?upcomingAccess(slots):null;
  const span=next||(single?slots[0]:null);
  const days=single?[...new Set(slots[0].days)].sort().join(''):'';
- let detail=next?next.label:!single?(state.locked?'Посмотреть правила':'Настроить'):
+ let detail=next?next.label:!single?'Настроить':
   days==='0123456'?'Каждый день':days==='01234'?'По будням':days==='56'?'По выходным':
   [...days].map(day=>['Пн','Вт','Ср','Чт','Пт','Сб','Вс'][day]).join(', ');
  if(enabled&&limited)detail=(span?detail+' · ':'')+s.limitMinutes+' мин в день';
@@ -399,7 +494,7 @@ function renderHome(){
  const r=state.rules,keys=keyList(),hasLimit=keys.some(k=>effective(k).limitMinutes>0);
  const paused=(r.pauseUntil||0)>Date.now()/1000;
  const workerDown=state.platform==='mac'&&r.domains.length>0&&(!state.proxyReady||!usageIsLive(state.usage));
- const failed=!state.backgroundReady||workerDown||hasLimit&&!counterReady()||r.series&&!usageIsLive(state.usage);
+ const failed=!state.backgroundReady||workerDown||hasLimit&&!counterReady()||categoryKeys().length>0&&!usageIsLive(state.usage);
  const power=document.getElementById('lockAll');
  const toggle=document.getElementById('togglePower');
  toggle.hidden=!!state.locked;
@@ -407,20 +502,25 @@ function renderHome(){
  toggle.disabled=!!state.locked||locking||toggling||(!r.enabled&&(!keys.length||!!state.backgroundStarting));
  setText(document.getElementById('toggleTitle'),toggling?'Подожди…':state.backgroundStarting&&!r.enabled?'Запуск службы…':r.enabled?'Выключить ограничения':'Включить ограничения');
  toggle.setAttribute('aria-label',r.enabled?'Выключить ограничения':'Включить без закрепления');
- power.disabled=!!state.locked||locking||toggling||!keys.length||failed;
- power.hidden=!!state.locked;
- const label=r.enabled?'Закрепить до перезагрузки':'Включить и закрепить до перезагрузки';
+ const pending=Object.values(r.pendingChanges||{}),manage=state.locked||pending.length>0;
+ power.disabled=locking||toggling||(!manage&&(!keys.length||failed));
+ power.classList.toggle('has-changes',pending.length>0);
+ const label=manage?'Замок и правки':r.enabled?'Закрепить правила':'Включить и закрепить правила';
  power.title=label;power.setAttribute('aria-label',label);
  const hint=document.getElementById('lockHint');
- setText(hint,state.locked?'Закреплено до перезагрузки':lockError||(r.enabled?'Ограничения включены':'Ограничения выключены'));
- hint.hidden=!state.locked&&!lockError;
+ const locked=r.persistentLock?'Правила закреплены':'Закреплено до перезагрузки';
+ const next=pending.reduce((first,c)=>!first||c.at<first.at?c:first,null);
+ setText(hint,next?(next.kind==='unlock'?pendingText(next):'Изменения · '+changeTime(next.at))+(pending.length>1?' · ещё '+(pending.length-1):''):
+  state.locked?locked:lockError||(r.enabled?'Ограничения включены':'Ограничения выключены'));
+ hint.hidden=!manage&&!lockError;
  document.querySelectorAll('#home .nav-row,#home .icon-button,#calendarOpen,#commonRules').forEach(b=>b.disabled=false);
  document.getElementById('calendarOpen').hidden=state.platform!=='mac';
- document.getElementById('homeAdd').disabled=!!state.locked&&state.platform!=='mac';
+ document.getElementById('homeAdd').disabled=false;
  renderSchedule(effective('common'));
  const pause=document.getElementById('emergency');
  pause.hidden=!state.locked;pause.disabled=!state.emergencyAvailable;
- setText(pause,paused?'Пауза до '+new Date(r.pauseUntil*1000).toTimeString().slice(0,5):state.emergencyAvailable?'Пауза на 15 мин':'Пауза сегодня использована');
+ setText(pause,paused?'Пауза до '+new Date(r.pauseUntil*1000).toTimeString().slice(0,5):state.emergencyAvailable?'Пауза на 15 мин':
+  r.lastPauseAt?'Пауза с '+changeTime(r.lastPauseAt+86400):'Пауза использована');
  const notice=document.getElementById('homeNotice');
  const issue=r.enabled&&!paused?siteEnforcementIssue():'';
  const missing=r.enabled&&keys.some(k=>k.startsWith('domain:')&&effective(k).limitMinutes)?accessWarning():'';
@@ -445,14 +545,15 @@ function renderHome(){
   const s=effective(key),left=appCountdown(key),label=statusFor(key,left);
   const inherited=!r.schedules?.[key],scope=inherited?'Общие правила':'Личные правила';
   n.row.classList.toggle('inherited',inherited);
-  n.status.hidden=key!==seriesKey&&!left&&(!s.limitMinutes||['Выключено','По расписанию','Блокировка по расписанию','На паузе'].includes(label));
+  n.row.classList.toggle('has-changes',!!pendingFor(key));
+  n.status.hidden=!categories[key]&&!left&&(!s.limitMinutes||['Выключено','По расписанию','Блокировка по расписанию','На паузе'].includes(label));
   const kind={'Звук в фоне':'audio','Активная вкладка':'play','Активно':'play'}[label]||'';
   if(n.status.dataset.kind!==kind){
    n.status.dataset.kind=kind;n.row.classList.toggle('counting',!!kind);
    n.status.querySelector('svg')?.remove();
    if(kind)n.status.prepend(drawIcon(kind));
   }
-  setText(n.label,key===seriesKey&&['По расписанию','На паузе'].includes(label)?'На любых сайтах':label);
+  setText(n.label,categories[key]&&['По расписанию','На паузе'].includes(label)?'По содержанию':label);
   const value=s.limitMinutes?displayRemaining(key):inherited?'':s.scheduleEnabled?resourcePeriod(s):'Без ограничений';
   const detail=s.limitMinutes?'из '+s.limitMinutes+' мин':'';
   n.value.parentElement.hidden=!value;
@@ -469,17 +570,20 @@ function firstGuardSetup(){
 }
 const guardExplanation='Без доступа к вкладкам Time Back скроет браузер на время запрета.';
 const guardPermission='Разреши управление браузерами в macOS. Time Back проверит адреса вкладок и заменит запрещённые страницы заглушкой.';
+async function chooseInitialGuard(){
+ if(!firstGuardSetup())return true;
+ const protect=await confirmDialog('Включить защиту от VPN?',guardExplanation,'Включить','Без защиты',guardPermission);
+ if(protect===null)return false;
+ await nativeCall('vpnGuard',{enabled:protect});
+ return true;
+}
 async function togglePower(){
  if(!state||state.locked||toggling||locking)return;
  const enabled=!state.rules.enabled;
  if(enabled&&!keyList().length)return toast('Сначала добавь сайт или приложение');
  toggling=true;lockError='';renderHome();
  try{
-  if(firstGuardSetup()){
-   const protect=await confirmDialog('Включить защиту от VPN?',guardExplanation,'Включить','Без защиты',guardPermission);
-   if(protect===null)return;
-   await nativeCall('vpnGuard',{enabled:protect});
-  }
+  if(!await chooseInitialGuard())return;
   const result=await nativeCall('toggle',{enabled});
   await refresh();
   if(result?.notice)toast(result.notice);
@@ -495,7 +599,7 @@ function siteCovered(host,domains){
  });
 }
 async function icon(key,container){
- if(key===seriesKey){container.replaceChildren(drawIcon('series'));container.classList.add('series-mark');return}
+ if(categories[key]){container.replaceChildren(drawIcon(categories[key].id));container.classList.add('category-mark');return}
  if(key.startsWith('domain:')&&siteCovered(key.slice(7).toLowerCase(),cinemaSites)){
   container.textContent=key.slice(7).replace(/^\*\./,'').slice(0,1).toUpperCase();return;
  }
@@ -512,14 +616,12 @@ function renderList(){
  if(!state)return;
  document.querySelector('.preset-trigger').hidden=currentFilter!=='all';
  const add=document.getElementById('addButton');
- add.disabled=!!state.locked&&state.platform!=='mac';
- document.querySelector('.preset-trigger').disabled=add.disabled;
  add.setAttribute('aria-haspopup',currentFilter==='all'?'menu':'dialog');if(currentFilter!=='all')add.removeAttribute('aria-expanded');
  setText(document.getElementById('addButton'),currentFilter==='site'?'Добавить сайт':currentFilter==='app'?'Добавить приложение':'Добавить');
  document.getElementById('searchInput').placeholder=currentFilter==='site'?'Найти сайт':currentFilter==='app'?'Найти приложение':'Найти приложение или сайт';
  const query=document.getElementById('searchInput').value.toLowerCase().trim();
  const all=keyList();
- const keys=all.filter(k=>(currentFilter==='all'||k.startsWith('app:')===(currentFilter==='app'))&&((k===seriesKey?seriesTitle:names(k)).toLowerCase().includes(query)||k.toLowerCase().includes(query)));
+ const keys=all.filter(k=>(currentFilter==='all'||k.startsWith('app:')===(currentFilter==='app'))&&((categories[k]?names(k)+' '+categories[k].description:names(k)).toLowerCase().includes(query)||k.toLowerCase().includes(query)));
  document.querySelectorAll('[data-filter]').forEach(b=>{b.setAttribute('aria-pressed',String(b.dataset.filter===currentFilter));let type=b.dataset.filter,n=type==='all'?all.length:type==='app'?state.rules.apps.length:all.length-state.rules.apps.length;setText(b,({all:'Все',app:'Приложения',site:'Сайты'}[type])+' · '+n)});
  const labels=targetLabels(keys),signature=JSON.stringify(labels);
  const list=document.querySelector('#list .items');
@@ -538,7 +640,8 @@ function renderList(){
   }
  }
  for(const key of keys){const n=rowNodes.get(key),s=effective(key),personal=!!state.rules.schedules?.[key],scope=personal?'Личные правила':'Общие правила';
-  setText(n.sub,statusFor(key));n.track.hidden=!s.limitMinutes;n.remove.disabled=!!state.locked;n.remove.title=state.locked?'Правила закреплены до перезагрузки':'Действия';
+  setText(n.sub,statusFor(key));n.track.hidden=!s.limitMinutes;n.remove.title='Действия';
+  n.remove.classList.toggle('has-changes',!!pendingFor(key));
   if(s.limitMinutes){setText(n.value,displayRemaining(key));setText(n.detail,(personal?'Личные':'Общие')+' · '+s.limitMinutes+' мин');n.detail.hidden=false;n.track.hidden=!canShowRemaining(key);n.fill.style.width=Math.max(0,100-total(key)/(s.limitMinutes*60)*100)+'%';n.right.style.fontSize=''}
   else{setText(n.value,personal?scheduleSummary(s).split(' · ').at(-1):scope);n.detail.hidden=false;setText(n.detail,personal?scope:'Расписание и таймер');n.right.style.fontSize='12px'}
   n.row.setAttribute('aria-label',ruleLabel(key,scope,n.sub.textContent,personal||s.limitMinutes?n.value.textContent:'',s.limitMinutes?'из '+s.limitMinutes+' мин':''));
@@ -670,8 +773,17 @@ function returnFromEditor(){
  show(editorOrigin);
  if(editorTrigger?.isConnected)editorTrigger.focus({preventScroll:true});
 }
+// A queued change can take effect in the background while this editor is open.
+// Never silently replace the new active rule with a draft based on its old value.
+let editorSnapshot='';
+function activeSnapshot(key){
+ const s=effective(key);
+ return JSON.stringify([!!state.rules.schedules?.[key],s.scheduleEnabled,s.scheduleMode,
+  s.limitMinutes,s.backgroundAudio,[s,...s.extraSlots].map(slot=>[slot.start,slot.end,slot.days])]);
+}
 function editorReadOnly(){
- return !!state.locked&&!addition;
+ return !addition&&!!editorSnapshot&&(
+  current!=='common'&&!keyList().includes(current)||editorSnapshot!==activeSnapshot(current));
 }
 function beginAddition(draft,origin){
  addition={...draft,windows:{}};
@@ -699,7 +811,7 @@ function switchDraft(picker){
 function updateBudgetHint(){
  const hint=current==='common'?'Лимит для каждого элемента отдельно.':
   !counterReady()?'Остаток недоступен. Проверь фоновую службу.':
-  current===seriesKey&&seriesIssue()?'Остаток недоступен. '+seriesIssue()+'.':
+  categories[current]&&categoryIssue(current)?'Остаток недоступен. '+categoryIssue(current)+'.':
   !canShowRemaining(current)?'Остаток недоступен. Проверь доступ к вкладкам.':
   'Сегодня осталось '+formatRemaining(budget*60-total(current));
  setText(document.getElementById('budgetHint'),hint);
@@ -714,18 +826,19 @@ function edit(key,origin=key==='common'?'home':'list'){
  if(!state)return;
  editorOrigin=origin;editorTrigger=document.activeElement;
  current=key;const s=addition?.windows[key]||effective(key);budget=s.limitMinutes||30;
+ editorSnapshot=activeSnapshot(key);
  const picker=document.getElementById('draftPicker');
  picker.hidden=!addition||addition.keys.length<2;
  if(addition)picker.value=key;
  editorSource=originalHours(key);
  const title=document.getElementById('editorTitle');
- title.textContent=title.title=picker.hidden?(key===seriesKey?names(key):addition?.names?.[key]||names(key)):'Новые правила';
- setText(document.getElementById('editorScope'),key===seriesKey?'Часы и лимит общие для всех сериалов.':addition?
+ title.textContent=title.title=picker.hidden?(categories[key]?.name||addition?.names?.[key]||names(key)):'Новые правила';
+ setText(document.getElementById('editorScope'),categories[key]?categories[key].scope:addition?
   (picker.hidden?'':'Выбери, что настроить отдельно.'):
   key==='common'?'Для всех без личного расписания.':
   state.locked?targetType(key)+(state.rules.schedules?.[key]?' · Личные правила':' · Общие правила'):
   state.rules.schedules?.[key]?'Личные правила':'Общие правила');
- document.getElementById('editorScope').hidden=key!==seriesKey&&!!addition&&picker.hidden;
+ document.getElementById('editorScope').hidden=!categories[key]&&!!addition&&picker.hidden;
  const toggles=document.querySelectorAll('#editor .switch');
  setSwitch(toggles[0],s.scheduleEnabled);setSwitch(toggles[1],s.limitMinutes>0);setSwitch(toggles[2],s.backgroundAudio);
  document.getElementById('budgetPanel').hidden=!s.limitMinutes;
@@ -781,7 +894,7 @@ function editorValue(){
  let value={...schedule,scheduleEnabled,
    limitMinutes:switches[1].getAttribute('aria-checked')==='true'?budget:0,backgroundAudio:switches[2].getAttribute('aria-checked')==='true'};
  if(current==='common'){if(state.rules.backgroundAudio===undefined)delete value.backgroundAudio;else value.backgroundAudio=state.rules.backgroundAudio}
- if(current===seriesKey)delete value.backgroundAudio;
+ if(categories[current])delete value.backgroundAudio;
  return value;
 }
 function editorDirty(){return editorBaseline!==null&&JSON.stringify(editorValue())!==editorBaseline}
@@ -797,8 +910,25 @@ function configureEditorState(){
  reset.hidden=locked||!!addition||!state.rules.schedules?.[current];reset.disabled=locked||editorSaving;
  document.querySelector('#editor .foot').hidden=reset.hidden;
  const notice=document.getElementById('editorLockNotice');
- notice.hidden=!state.locked;
- setText(notice,addition?'До перезагрузки изменить не получится.':'Закреплено до перезагрузки.');
+ const pending=!addition&&pendingFor(current);
+ notice.hidden=!locked&&!state.locked&&!pending;
+ setText(notice,locked?'Правила изменились. Открой их заново.':
+  pending?'Сохранение заменит отложенную правку.':
+  addition?'После добавления ослабить правило можно через 24 ч.':
+  'Строже — сразу. Больше доступа — через 24 ч.');
+ document.getElementById('pendingRule').hidden=!pending;
+ document.getElementById('cancelRule').disabled=editorSaving;
+ if(pending)setText(document.getElementById('pendingSummary'),[pendingText(pending),pendingSchedule(pending)].filter(Boolean).join('\n'));
+}
+async function cancelRule(){
+ if(editorSaving||!pendingFor(current))return;
+ editorSaving=true;configureEditorState();
+ try{
+  await nativeCall('cancelChange',{key:current});
+  await refresh();
+  toast('Правка отменена','success');
+ }catch(e){toast(e.message,'error')}
+ finally{editorSaving=false;configureEditorState();document.querySelector('#editor .back').focus()}
 }
 function slotIssue(slot){
  if(!slot.start||!slot.end)return 'Укажи начало и конец интервала.';
@@ -876,12 +1006,12 @@ async function savePreview(){
    const row=editorOrigin==='home'?todayRows.get(target)?.row:rowNodes.get(target)?.row;
    row?.focus();
    toast(result?.notice||'Новые правила закреплены',result?.notice?'info':'success');
-  }
+  }else if(state.locked||pendingFor(key))changeResult(key,'Правило обновлено');
  }catch(e){toast(e.message,'error')}
  finally{editorSaving=false;configureEditorState()}
 }
 async function resetCommon(){
- if(state.locked||editorSaving)return;
+ if(editorReadOnly()||editorSaving)return;
  const key=current,trigger=editorTrigger;
  editorSaving=true;configureEditorState();
  try{
@@ -890,12 +1020,12 @@ async function resetCommon(){
  }catch(e){toast(e.message,'error');return}
  finally{editorSaving=false;configureEditorState()}
  edit(key,editorOrigin);editorTrigger=trigger;
- toast('Применены общие правила','success');
+ changeResult(key,'Применены общие правила');
 }
 async function emergencyPause(){
  if(!state.locked||!state.emergencyAvailable)return;
  const note=keyList().some(key=>effective(key).limitMinutes>0)?
-  'Раз в день. Таймер продолжит идти.':'Раз в день. Затем ограничения вернутся.';
+  'Следующая пауза через 24 часа. Лимит продолжит расходоваться.':'Ограничения вернутся через 15 минут. Следующая пауза через 24 часа.';
  if(await confirmDialog('Пауза на 15 минут?',note,'Взять паузу')){
   try{await nativeCall('emergency');await refresh()}catch(e){toast(e.message,'error')}
  }
@@ -1029,12 +1159,15 @@ function addSite(address='',returnCategory=null){
    pending(false);validate(e.message);input.focus();
   }
  };
- const series=seriesChoice(list,async()=>{
-  if(busy)return;
-  pending(true);
-  try{await addSeries(panel)}
-  finally{if(panel.isConnected){pending(false);series.focus()}}
- },true);
+ for(const key of Object.keys(categories)){
+  const choice=categoryChoice(list,key,async()=>{
+   if(busy)return;
+   pending(true);
+   try{await addCategory(panel,key)}
+   finally{if(panel.isConnected){pending(false);choice.focus()}}
+  });
+ }
+ settingsPart(list,'','Сайты целиком','h3');
  for(const [kind,name,description] of sitePresets){
   list.append(presetButton(kind,name,description,()=>{
    if(!busy)choosePreset(kind,name,()=>addSite(input.value,kind));
@@ -1043,21 +1176,18 @@ function addSite(address='',returnCategory=null){
  validate();
  (returnCategory?list.querySelector('[data-kind="'+returnCategory+'"]'):input).focus();
 }
-let addingSeries=false;
-async function addSeries(panel){
- if(addingSeries||state.locked&&state.platform!=='mac')return;
+async function addCategory(panel,key){
+ const {id,action}=categories[key];
  const origin=document.getElementById('home').classList.contains('on')?'home':'list';
- addingSeries=true;
  try{
-  const result=state.rules.series?null:await nativeCall('addSeries');
+  const result=state.rules[id]?null:await nativeCall(action);
   panel?.remove();
   document.getElementById('searchInput').value='';
   if(result?.draft)return beginAddition(result.draft,origin);
   if(result)await refresh();
-  if(state.rules.series)edit(seriesKey,origin);
+  if(state.rules[id])edit(key,origin);
   if(result?.notice)toast(result.notice);
  }catch(e){toast(e.message,'error')}
- finally{addingSeries=false}
 }
 let addMenuCleanup=null;
 function closeAddMenu(returnFocus=true){if(addMenuCleanup)addMenuCleanup(returnFocus)}
@@ -1085,15 +1215,17 @@ const presets=[
  ['games','Все игры','Steam и установленные игры'],
  ['video','Видео и стримы','YouTube, TikTok, Twitch'],
  ['cinema',cinemaTitle,cinemaDescription],
- ['shorts','Короткие видео','TikTok, YouTube, Instagram целиком'],
+ ['shorts','Видеоплатформы','TikTok, YouTube, Instagram целиком'],
  ['social','Социальные сети','Instagram, Reddit, X, VK'],
+ ['gaming','Игровые сайты','Poki, CrazyGames, Roblox, itch.io'],
+ ['streams','Стримы','Twitch, Kick, Trovo, GoodGame'],
  ['news','Новости и обсуждения','Reddit, X, Дзен, Пикабу'],
  ['shopping','Покупки','Ozon, Wildberries, Avito, AliExpress'],
  ['all','Все сайты','Любой сайт, включая поддомены']
 ];
 const sitePresets=[
  ['cinema','Онлайн-кинотеатры','Выбрать сайты из списка'],
- ...presets.filter(([kind])=>kind!=='games'&&kind!=='cinema')
+ ...presets.filter(([kind])=>!['games','cinema','shorts'].includes(kind))
 ];
 const presetPaths={
  games:'M7 7h10c2 0 3 3 4 9 .4 3-2 4-4 1l-2-3H9l-2 3c-2 3-4.4 2-4-1 1-6 2-9 4-9ZM6 11h4M8 9v4M16 10h.01M18 12h.01',
@@ -1105,7 +1237,10 @@ const presetPaths={
  shopping:'M4 7h16l1 14H3ZM8 8V6a4 4 0 0 1 8 0v2',
  all:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18Z'
 };
-iconPaths.cinema=presetPaths.cinema;
+iconPaths.movies=presetPaths.cinema;
+iconPaths.shorts=presetPaths.shorts;
+presetPaths.gaming=presetPaths.games;
+presetPaths.streams='M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM8 7a6.5 6.5 0 0 0 0 10M16 7a6.5 6.5 0 0 1 0 10M5 4a10.5 10.5 0 0 0 0 16M19 4a10.5 10.5 0 0 1 0 16';
 iconPaths.globe=presetPaths.all;
 function presetButton(id,name,description,action,symbol='arrow'){
  const row=button('','preset-row',action);row.dataset.kind=id;
@@ -1118,12 +1253,11 @@ function presetButton(id,name,description,action,symbol='arrow'){
  row.append(mark,copy,icon);
  return row;
 }
-function seriesChoice(panel,add,compact=false){
- const description=state.rules.series?'В списке · Открыть правило':compact?'По содержанию на любых сайтах':
-  state.platform==='mac'?'По признакам сериала на странице':'С расширением Chrome или Edge';
- const row=presetButton('series',compact?names(seriesKey):seriesTitle,description,add,state.rules.series?'arrow':'plus');
- row.classList.add('series-choice');
- if(state.rules.series)row.classList.add('existing');
+function categoryChoice(panel,key,add){
+ const {id,name,description}=categories[key],existing=state.rules[id];
+ const row=presetButton(id,name,existing?'В списке · Открыть правило':description,add,existing?'arrow':'plus');
+ row.classList.add('category-choice');
+ if(existing)row.classList.add('existing');
  panel.append(row);
  return row;
 }
@@ -1147,15 +1281,15 @@ async function choosePreset(kind,title,onBack=null){
  if(!p.isConnected)return;
  loading.remove();
  const list=document.createElement('div');list.className='items';
- const choices=(result.items||[]).filter(item=>kind!=='cinema'||!siteCovered(item.id,state.rules.domains));
- const series=kind==='cinema'&&!onBack?seriesChoice(p,async()=>{
+ const choices=(result.items||[]).filter(item=>kind==='games'||!siteCovered(item.id,state.rules.domains));
+ const matching=onBack?[]:kind==='cinema'?['category:series','category:movies']:kind==='shorts'?['category:shorts']:[];
+ const alternatives=matching.map(key=>categoryChoice(p,key,async()=>{
   if(adding)return;
-  adding=series.disabled=back.disabled=true;
-  updateSelection();
-  try{await addSeries(p)}
-  finally{adding=series.disabled=back.disabled=false;updateSelection()}
- }):null;
- if(kind==='cinema'&&choices.length){
+  pending(true);
+  try{await addCategory(p,key)}
+  finally{pending(false)}
+ }));
+ if((kind==='cinema'||alternatives.length)&&choices.length){
   const note=document.createElement('p');note.className='connection-intro';
   note.textContent=cinemaDescription;
   p.append(note);
@@ -1175,8 +1309,7 @@ async function choosePreset(kind,title,onBack=null){
  const add=button('Добавить','primary',async()=>{
   const ids=[...list.querySelectorAll('input:checked')].map(c=>c.value);
   if(adding||!ids.length)return;
-  adding=true;add.disabled=back.disabled=true;
-  if(series)series.disabled=true;
+  pending(true);
   const before=new Set(keyList());
   try{
    const saved=await nativeCall('addPreset',{kind,ids,always:false});
@@ -1188,12 +1321,17 @@ async function choosePreset(kind,title,onBack=null){
    listSignature='';show('list');
    if(saved?.notice)toast(saved.notice);
   }catch(e){toast(e.message,'error')}
-  finally{adding=false;back.disabled=false;if(series)series.disabled=false;updateSelection()}
+  finally{pending(false)}
  });
  const updateSelection=()=>{
   const count=list.querySelectorAll('input:checked').length;
   add.disabled=adding||count===0;add.textContent=count?(state.locked?'Далее · ':'Добавить · ')+count:'Выбери элементы';
  };
+ function pending(value){
+  adding=back.disabled=list.inert=value;
+  for(const row of alternatives)row.disabled=value;
+  updateSelection();
+ }
  list.addEventListener('change',updateSelection);updateSelection();
  if(choices.length||kind==='games')actions.append(add);
 }
@@ -1313,29 +1451,50 @@ function guardSettings(back=showSettings){
  const toggle=button('','switch');
  toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','Защита от VPN');row.append(toggle);
  settingsAction(p,toggle,async()=>{
+  if(!state.rules.vpnGuard){
+   confirmation.hidden=false;
+   cancel.focus();
+   return;
+  }
   if(state.locked)return;
-  await nativeCall('vpnGuard',{enabled:!state.rules.vpnGuard});await refresh();
+  await nativeCall('vpnGuard',{enabled:false});await refresh();
  });
- const locked=settingsPart(p,'settings-note locked-note','Изменить можно после перезагрузки.');
+ const locked=settingsPart(p,'settings-note locked-note','Отключить защиту можно после снятия замка.');
  settingsPart(p,'settings-note',guardExplanation);
+ const confirmation=settingsPart(p,'buttons guard-confirm','','div');
+ confirmation.hidden=true;
+ const cancel=button('Отмена','secondary',()=>{confirmation.hidden=true;p.sync();toggle.focus()});
+ const enable=button('Включить','primary');
+ confirmation.append(cancel,enable);
+ settingsAction(p,enable,async()=>{
+  cancel.disabled=true;
+  try{
+   await nativeCall('vpnGuard',{enabled:true});
+   await refresh();
+   if(p.isConnected)(toggle.disabled?privacy:toggle).focus();
+  }finally{cancel.disabled=false}
+ });
  const detail=settingsPart(p,'settings-note guard-detail','','div');detail.dataset.connection='guard-detail';
  const privacy=button('Разрешения macOS','secondary wide');p.append(privacy);
  settingsAction(p,privacy,()=>nativeCall('automationSettings'));
  p.sync=()=>{
-  setSwitch(toggle,!!state.rules.vpnGuard);toggle.disabled=!!state.locked||!!toggle.dataset.busy;
-  locked.hidden=!state.locked;
+  const active=!!state.rules.vpnGuard;
+  if(active)confirmation.hidden=true;
+  setSwitch(toggle,active);
+  toggle.disabled=!!(state.locked&&active||toggle.dataset.busy||!confirmation.hidden);
+  locked.hidden=!state.locked||!active&&confirmation.hidden;
   const message=guardDetail();
   settingsMessage(detail,message,'Статус браузеров');detail.hidden=!message;
  };
  p.sync();
 }
 function browserName(id){return({chrome:'Chrome',edge:'Edge',firefox:'Firefox',safari:'Safari',yandex:'Яндекс Браузер',brave:'Brave',chromium:'Chromium',vivaldi:'Vivaldi',opera:'Opera'})[id]||id}
-function seriesBrowserDetail(id){
+function categoryBrowserDetail(id,key){
  const u=state.usage||{},mac=state.platform==='mac';
  if(!state.backgroundReady||!usageIsLive(u))return 'Нет связи с фоновой службой';
- if(u.seriesBrowsers?.includes(id))return 'Расширение подключено';
+ if(categoryBrowsers(key).includes(id))return 'Расширение подключено';
  if(!mac)return u.browsers?.includes(id)?'Обнови расширение':'Нет связи с расширением';
- const check=Object.entries(state.systemSites?.browserStatus||{}).find(([name])=>seriesBrowserId(name)===id)?.[1];
+ const check=Object.entries(state.systemSites?.browserStatus||{}).find(([name])=>browserIdentifier(name)===id)?.[1];
  const access=check||u.tabAccess?.[id];
  if(access==='ok'||access==='allowed')return 'Есть доступ к вкладкам';
  if(access==='denied')return 'Нет доступа к вкладкам';
@@ -1343,10 +1502,10 @@ function seriesBrowserDetail(id){
  if(access)return 'Не удалось проверить вкладки';
  return u.browsers?.includes(id)?'Обнови расширение':'Доступ ещё не проверен';
 }
-function updateCounters(group,series=false){
+function updateCounters(group,category=null){
  const u=state.usage||{},mac=state.platform==='mac';
  const ids=mac?['safari','chrome','yandex','edge']:['chrome','edge'];
- const running=series?Object.keys(state.systemSites?.browserStatus||{}).map(seriesBrowserId):[];
+ const running=category?Object.keys(state.systemSites?.browserStatus||{}).map(browserIdentifier):[];
  if(mac)for(const id of ['brave','chromium','vivaldi','opera'])if(u.tabAccess?.[id]||running.includes(id))ids.push(id);
  if(group.dataset.browsers!==ids.join(',')){
   group.dataset.browsers=ids.join(',');group.replaceChildren();
@@ -1355,7 +1514,7 @@ function updateCounters(group,series=false){
  for(const row of group.children){
   const id=row.dataset.counter,access=mac?u.tabAccess?.[id]:null,extension=u.browsers?.includes(id);
   let detail;
-  if(series)detail=seriesBrowserDetail(id);
+  if(category)detail=categoryBrowserDetail(id,category);
   else if(!counterReady())detail='Нет связи со счётчиком';
   else if(extension)detail=u.audioBrowsers?.includes(id)?'Активная вкладка и звук в фоне':'Активная вкладка · Звук не подтверждён';
   else if(id==='safari'){
@@ -1368,11 +1527,11 @@ function updateCounters(group,series=false){
   setText(row.querySelector('small'),detail);
  }
 }
-function showCounters(back,series=false){
- const mac=state.platform==='mac',p=preferences(series?'Проверка сериалов':'Счётчики браузеров','counter-page',back||(()=>{}));
+function showCounters(back,category=null){
+ const mac=state.platform==='mac',p=preferences(category?categories[category].check:'Счётчики браузеров','counter-page',back||(()=>{}));
  const intro=settingsPart(p,'connection-intro',mac?'Для звука в фоне нужно расширение.':'Для таймера сайтов нужно расширение.');
  const group=settingsPart(p,'connection-group','','div');
- const safariNeedsAccess=()=>!series&&(!state.usage?.tabAccess?.safari||state.usage.tabAccess.safari==='unavailable');
+ const safariNeedsAccess=()=>!category&&(!state.usage?.tabAccess?.safari||state.usage.tabAccess.safari==='unavailable');
  let privacy;
  if(mac){
   privacy=button('','primary wide');p.append(privacy);
@@ -1382,16 +1541,17 @@ function showCounters(back,series=false){
  p.append(setup);
  settingsAction(p,setup,async()=>{
   await nativeCall('browserSetup');
-  if(p.isConnected)showBrowserInstall(back,series);
+  if(p.isConnected)showBrowserInstall(back,category);
  });
  p.sync=()=>{
-  updateCounters(group,series);
+  updateCounters(group,category);
   if(privacy)setText(privacy,safariNeedsAccess()?'Запросить доступ к Safari':'Разрешения macOS');
   const supported=mac?['chrome','yandex','edge']:['chrome','edge'];
-  const connected=series?state.usage?.seriesBrowsers:state.usage?.browsers;
+  const connected=category?categoryBrowsers(category):state.usage?.browsers;
   const missing=supported.filter(id=>!connected?.includes(id));
-  if(series){
-   setText(intro,mac?'Проверяем адрес и заголовок. В Safari и с расширением учитываем и разметку страницы.':'Подключи расширение в каждом браузере. Оно проверит адрес, заголовок, описание и плеер.');
+  if(category){
+   if(category==='category:shorts')setText(intro,mac?'Проверяем адреса коротких видео в открытых вкладках.':'Подключи расширение в каждом браузере для проверки адресов коротких видео.');
+   else setText(intro,mac?'Проверяем адрес и заголовок. В Safari и с расширением учитываем и разметку страницы.':'Подключи расширение в каждом браузере. Оно проверит адрес, заголовок, описание и плеер.');
   }else intro.hidden=missing.length<supported.length||!counterReady();
   const label=missing.length===supported.length?'Подключить расширение':
    !missing.length?'Настроить расширение':missing.length===1?'Подключить '+browserName(missing[0]):'Подключить другой браузер';
@@ -1420,7 +1580,7 @@ function siteFilter(){
 }
 function siteSummary(){
  if(!state.rules.enabled)return 'Выкл.';
- if(!state.rules.domains.length)return state.rules.series?'Сериалы':'Нет сайтов';
+ if(!state.rules.domains.length)return categoryKeys().length?'Категории':'Нет сайтов';
  if(!siteRulesActive())return 'На паузе';
  const filter=siteFilter(),tabs=siteTabs();
  if(tabs.problem)return tabs.status;
@@ -1447,7 +1607,7 @@ function showBrowserSettings(back){
  });
  const restore=button('Отключить фильтр','text-action network-restore');
  actions.append(targets,restore);
- const locked=settingsPart(p,'settings-note locked-note','Отключить можно после перезагрузки.');
+ const locked=settingsPart(p,'settings-note locked-note','Отключить можно после снятия замка.');
  async function disconnect(){
   if(state.locked||!state.systemSites?.canDisconnect)return;
   p.sync();
@@ -1481,7 +1641,7 @@ function showBrowserSettings(back){
   toggle.hidden=!filter.toggle;
   toggle.disabled=busy||!!(state.locked&&filter.ready);
   setSwitch(toggle,!!filter.ready);
-  toggle.title=state.locked&&filter.ready?'Закреплено до перезагрузки':'';
+  toggle.title=state.locked&&filter.ready?'Правила закреплены':'';
   if(tabs)status(tabs,siteTabs());
   settingsMessage(note,filter.note,'Причина ошибки');note.hidden=!filter.note;
   connect.hidden=!filter.action&&!connect.dataset.busy;
@@ -1496,8 +1656,8 @@ function showBrowserSettings(back){
  };
  p.sync();
 }
-function showBrowserInstall(back,series=false){
- const mac=state.platform==='mac',p=preferences('Подключение','install-page',()=>showCounters(back,series));
+function showBrowserInstall(back,category=null){
+ const mac=state.platform==='mac',p=preferences('Подключение','install-page',()=>showCounters(back,category));
  settingsPart(p,'connection-intro',mac?'Папка extension открыта в Finder.':'Папка extension открыта в Проводнике.');
  const steps=settingsPart(p,'install-steps','','ol');
  for(const step of [mac?'Открой расширения Chrome, Яндекса или Edge.':'Открой расширения Chrome или Edge.','Включи режим разработчика.','Нажми «Загрузить распакованное» и выбери папку extension.'])settingsPart(steps,'',step,'li');
@@ -1505,25 +1665,31 @@ function showBrowserInstall(back,series=false){
  settingsAction(p,check,async()=>{
   await refresh();
   if(!p.isConnected)return;
-  showCounters(back,series);
-  const connected=series?state.usage?.seriesBrowsers:state.usage?.browsers;
+  showCounters(back,category);
+  const connected=category?categoryBrowsers(category):state.usage?.browsers;
   if(!connected?.some(id=>['chrome','edge',...(mac?['yandex']:[])].includes(id)))toast('Нет связи. Проверь расширение в браузере.');
  });
 }
 async function removeOneTarget(key){
- if(state.locked)return toast('Правила закреплены до перезагрузки');
  const label=names(key),nextKey=[...rowNodes.keys()].find(k=>k!==key);
  const p=overlay('Убрать из списка?');p.classList.add('input-sheet','confirm-sheet','remove-sheet');
  const shade=document.createElement('div');shade.className='dialog-shade';p.before(shade);
  const originalRemove=p.remove.bind(p);p.remove=()=>{shade.remove();originalRemove()};
  const target=document.createElement('strong');target.className='remove-target';target.textContent=label;
- const copy=document.createElement('p');copy.textContent=key===seriesKey?'Проверка сериалов отключится. Правила сайтов останутся.':'Правило для '+(key.startsWith('app:')?'приложения':'сайта')+' удалится.';
+ const copy=document.createElement('p');
+ copy.textContent=(state.locked?'Правило удалится через 24 часа. ':'')+
+  (categories[key]?'Отдельные правила сайтов останутся.':state.locked?'До этого удаление можно отменить.':'Правило для '+(key.startsWith('app:')?'приложения':'сайта')+' удалится.');
  const error=document.createElement('p');error.className='field-error';error.setAttribute('role','alert');error.hidden=true;
  const actions=document.createElement('div');actions.className='buttons';let busy=false;
  const cancel=button('Оставить','secondary',()=>{if(!busy)p.remove()});
  const remove=button('Убрать','danger',async()=>{
   if(busy)return;busy=true;remove.disabled=true;cancel.disabled=true;error.hidden=true;
-  try{await nativeCall('removeTarget',{key});p.remove();await refresh();listSignature='';renderList();(rowNodes.get(nextKey)?.remove||document.getElementById('addButton')).focus();toast('Убрано из списка: '+label,'success')}
+  try{
+   await nativeCall('removeTarget',{key});
+   p.remove();await refresh();renderList();
+   (rowNodes.get(key)?.remove||rowNodes.get(nextKey)?.remove||document.getElementById('addButton')).focus();
+   changeResult(key,'Убрано из списка: '+label);
+  }
   catch(e){error.textContent=e.message;error.hidden=false;busy=false;remove.disabled=false;cancel.disabled=false;cancel.focus()}
  });
  p.addEventListener('keydown',e=>{if(e.key==='Escape'&&!busy){e.preventDefault();p.remove()}});shade.onclick=()=>{if(!busy)p.remove()};
@@ -1551,28 +1717,34 @@ setInterval(()=>{if(!loading)refresh()},1000);
 setInterval(()=>window.refreshCalendar?.(),10000);
 
 function targetMenu(key,anchor){
- if(state.locked)return;
  const device=document.querySelector('.device'),rect=anchor.getBoundingClientRect(),bounds=device.getBoundingClientRect();
  const shade=document.createElement('div');shade.className='action-dismiss';const menu=document.createElement('div');menu.className='target-menu';menu.setAttribute('role','menu');
  const footer=document.querySelector('#list .bottom-actions').getBoundingClientRect();
  if(rect.bottom+60>footer.top)menu.style.bottom=bounds.bottom-rect.top+4+'px';
  else menu.style.top=rect.bottom-bounds.top+4+'px';
  const close=()=>{shade.remove();menu.remove();anchor.focus()};
- const remove=button('Убрать из списка','target-menu-remove',()=>{close();removeOneTarget(key)});remove.setAttribute('role','menuitem');menu.append(remove);shade.onclick=close;menu.onkeydown=e=>{if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();close()}};device.append(shade,menu);remove.focus();
+ const queued=pendingFor(key)?.kind==='remove';
+ const remove=button(queued?'Отменить удаление':'Убрать из списка','target-menu-remove',async()=>{
+  close();
+  if(!queued)return removeOneTarget(key);
+  try{await nativeCall('cancelChange',{key});await refresh();toast('Удаление отменено','success')}
+  catch(e){toast(e.message,'error')}
+ });
+ remove.setAttribute('role','menuitem');menu.append(remove);shade.onclick=close;menu.onkeydown=e=>{if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();close()}};device.append(shade,menu);remove.focus();
 }
 
 function updateSiteLimitNotice(){
  const box=document.getElementById('siteLimitNotice');if(!box||!state)return;
- const site=current?.startsWith('domain:'),common=current==='common',series=current===seriesKey;
- box.hidden=!series&&!((site||common)&&document.querySelectorAll('#editor .switch')[1].getAttribute('aria-checked')==='true');if(box.hidden)return;
+ const site=current?.startsWith('domain:'),common=current==='common',category=categories[current];
+ box.hidden=!category&&!((site||common)&&document.querySelectorAll('#editor .switch')[1].getAttribute('aria-checked')==='true');if(box.hidden)return;
  const connected=state.usage?.browsers||[];
  if(!box.firstChild)box.append(document.createElement('p'),button('Счётчики браузеров','header-link',event=>{
-  event.currentTarget.focus({preventScroll:true});showCounters(null,current===seriesKey);
+  event.currentTarget.focus({preventScroll:true});showCounters(null,categories[current]?current:null);
  }));
- setText(box.lastChild,series?'Проверка сериалов в браузерах':'Счётчики браузеров');
- if(series){
+ setText(box.lastChild,category?category.check+' в браузерах':'Счётчики браузеров');
+ if(category){
   const mac=state.platform==='mac';
-  const note=mac?'Ищем признаки сериала на странице.':'Для проверки нужно расширение Chrome или Edge.';
+  const note=mac?(category.id==='shorts'?'Проверяем адреса страниц.':'Проверяем адрес и признаки на странице.'):'Для проверки нужно расширение Chrome или Edge.';
   setText(box.firstChild,note+' Возможны ошибки распознавания.');
   return;
  }

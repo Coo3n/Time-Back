@@ -1,11 +1,12 @@
 """Exercise the actual Windows bridge with isolated files and no OS calls."""
 from datetime import datetime, timedelta
 from pathlib import Path
+import os
 import runpy
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from browser.host import policy_reply, sanitize_pulse
 from shared.usage import UsageStore, active_targets
@@ -91,9 +92,10 @@ class WindowsSeries(unittest.TestCase):
         self.assertEqual(read(self.rules)['schedules'][KEY]['extraSlots'], [second])
         self.assertIn('error', self.api.call('saveTarget', dict(key=KEY, window=dict(window, extraSlots=[second]*8))))
         self.ok('lock')
-        before = read(self.rules)
-        self.assertIn('error', self.api.call('saveTarget', dict(key=KEY, window=WINDOW)))
-        self.assertEqual(read(self.rules), before)
+        # Removing an access slot cannot open any new minutes.
+        self.ok('saveTarget', key=KEY, window=WINDOW)
+        self.assertEqual(read(self.rules)['schedules'][KEY]['extraSlots'], [])
+        self.assertEqual(read(self.rules)['pendingChanges'], {})
 
     def test_category_only_lock_and_quota(self):
         self.assertIn('error', self.api.call('lock'))
@@ -101,9 +103,13 @@ class WindowsSeries(unittest.TestCase):
         self.ok('saveTarget', key=KEY, window=WINDOW)
         self.ok('lock')
         rules = read(self.rules)
-        for action in ['addSeries', 'saveTarget', 'resetTarget', 'removeTarget']:
-            reply = self.api.call(action, dict(key=KEY, window=dict(WINDOW, limitMinutes=60)))
-            self.assertIn('закреплены', reply['error'])
+        self.assertIn('error', self.api.call('addSeries'))
+        for action, kind in [('saveTarget', 'save'), ('resetTarget', 'reset'), ('removeTarget', 'remove')]:
+            self.ok(action, key=KEY, window=dict(WINDOW, limitMinutes=60))
+            current = read(self.rules)
+            self.assertEqual(current['pendingChanges'][KEY]['kind'], kind)
+            self.assertEqual(dict(current, pendingChanges={}), rules)
+        self.ok('cancelChange', key=KEY)
         self.assertEqual(read(self.rules), rules)
         store = UsageStore(self.rules.parent / 'usage.sqlite3')
         self.addCleanup(store.close)
@@ -120,8 +126,95 @@ class WindowsSeries(unittest.TestCase):
             self.assertEqual(reply['series']['blocked'], second >= 60)
         self.assertEqual(store.snapshot(MONDAY + timedelta(days=1))['seconds'], {})
 
-    def test_locked_legacy_rule_cannot_add_series(self):
-        self.ok('addSite', value='example.org')
+    def test_upgrading_a_legacy_lock_requires_a_separate_action(self):
+        self.ok('addSeries')
+        self.assertIn('error', self.api.call('persistLock'))
+        original = dict(read(self.rules), enabled=True, lockedBoot='boot', lastPauseAt=1500)
+        save(self.rules, original)
+        self.assertIn('error', self.api.call('lock'))
+        self.assertEqual(self.api.call('state')['rules'], original)
+        self.ok('persistLock')
+        self.assertEqual(read(self.rules), dict(original, persistentLock=True))
+        self.assertIn('error', self.api.call('persistLock'))
+
+    def test_locked_draft_is_one_use_and_cannot_touch_old_targets(self):
+        self.ok('addSite', value='youtube.com')
         self.ok('lock')
-        self.assertIn('закреплены', self.api.call('addSeries')['error'])
+        for value in ('m.youtube.com', 'https://youtu.be/watch', 'googleapis.com'):
+            self.assertIn('error', self.api.call('addSite', {'value': value}))
+        draft = self.api.call('addSeries')['draft']
         self.assertFalse(read(self.rules)['series'])
+        self.assertEqual(draft['keys'], [KEY])
+        for bad in [{'domain:youtube.com': WINDOW}, {KEY: dict(WINDOW, scheduleEnabled=False, limitMinutes=0)}]:
+            self.assertIn('error', self.api.call('commitAddition', {'id': draft['id'], 'windows': bad}))
+        self.ok('commitAddition', id=draft['id'], windows={KEY: WINDOW})
+        self.assertEqual(read(self.rules)['schedules'][KEY]['limitMinutes'], 1)
+        self.assertIn('error', self.api.call('commitAddition', {'id': draft['id'], 'windows': {}}))
+        draft = self.api.call('addMovies')['draft']
+        self.ok('emergency')
+        self.assertIn('error', self.api.call('commitAddition', {'id': draft['id'], 'windows': {}}))
+        self.assertFalse(read(self.rules)['movies'])
+        self.assertIn('error', self.api.call('toggle', {'enabled': False}))
+        self.assertIn('error', self.api.call('disconnectSites'))
+        self.ok('unlock')
+        self.assertTrue(self.api.call('state')['locked'])
+        self.ok('cancelChange', key='unlock')
+        self.assertTrue(read(self.rules)['persistentLock'])
+
+    def test_independent_media_categories(self):
+        self.ok('addMovies')
+        self.ok('saveTarget', key='category:movies', window=WINDOW)
+        self.ok('lock')
+        draft = self.api.call('addShorts')['draft']
+        self.ok('commitAddition', id=draft['id'], windows={'category:shorts': dict(WINDOW, limitMinutes=2)})
+        rules = read(self.rules)
+        self.assertFalse(rules['series'])
+        self.assertEqual(rules['domains'], [])
+        for name in ('movies', 'shorts'):
+            key = 'category:' + name
+            self.assertEqual(self.api.call('icon', {'key': key}), {})
+            message = {'browser': 'edge', 'focused': True, name + 'Supported': True, name + 'Active': True}
+            pulse = sanitize_pulse(message, rules, MONDAY.timestamp())
+            activity = dict(browser='edge', updated=MONDAY.timestamp())
+            self.assertEqual(active_targets(rules, activity, [pulse], MONDAY.timestamp()), {key})
+        reply = policy_reply(rules, dict(date='2026-12-21', seconds={'category:movies': 60}), MONDAY)
+        self.assertTrue(reply['movies']['blocked'])
+        self.assertFalse(reply['shorts']['blocked'])
+        self.assertIsNone(reply['series'])
+
+    def test_picker_rejects_time_back_executable_and_aliases_only(self):
+        own = self.rules.parent / 'runtime' / 'pythonw.exe'
+        own.parent.mkdir()
+        own.touch()
+        alias = own.parent / 'alias.exe'
+        os.link(own, alias)
+        external = self.rules.parent / 'pythonw.exe'
+        external.touch()
+        self.api.window = Mock()
+        dialog = self.api.window.create_file_dialog
+        with patch.object(sys, 'executable', str(own)), patch.dict(self.api.call.__globals__, webview=Mock()):
+            dialog.return_value = [str(own), str(own).upper(), str(own.parent / '..' / 'runtime' / own.name),
+                                   str(alias)]
+            self.assertIn('Time Back', self.api.call('pickApps')['error'])
+            self.assertFalse(read(self.rules)['apps'])
+            self.ok('addSeries')
+            self.ok('lock')
+            dialog.return_value = [str(own), str(external)]
+            draft = self.api.call('pickApps')['draft']
+            self.assertEqual(draft['keys'], ['app:' + str(external.resolve())])
+            self.ok('commitAddition', id=draft['id'], windows={})
+            self.assertEqual(read(self.rules)['apps'], [str(external.resolve())])
+
+    def test_locked_site_sets_draft_only_contains_new_domains(self):
+        self.ok('addSite', value='twitch.tv')
+        self.ok('lock')
+        items = self.api.call('catalog', {'kind': 'streams'})['items']
+        self.assertNotIn('twitch.tv', [item['id'] for item in items])
+        self.assertIn('error', self.api.call('addPreset', dict(kind='streams', ids=['twitch.tv'])))
+        self.assertIn('error', self.api.call('addPreset', dict(kind='streams', ids=['kick.com'], always=True)))
+        draft = self.api.call('addPreset', dict(kind='streams', ids=['kick.com', 'trovo.live']))['draft']
+        self.ok('commitAddition', id=draft['id'], windows={'domain:kick.com': WINDOW})
+        rules = read(self.rules)
+        self.assertEqual(rules['domains'], ['twitch.tv', 'kick.com', 'trovo.live'])
+        self.assertEqual(list(rules['schedules']), ['domain:kick.com'])
+        self.assertIn('poki.com', [i['id'] for i in self.api.call('catalog', {'kind': 'gaming'})['items']])

@@ -173,15 +173,15 @@ async function verify(browser,platform){
  for(const row of [common,game]){
   await row.click();
   assert.equal(await slots.count(),2);
-  assert.ok(await add.isHidden());
-  assert.equal(await slots.locator('.slot-remove:visible,input:enabled,.days button:enabled').count(),0);
+  assert.ok(await add.isVisible());
+  assert.equal(await slots.locator('.slot-remove[hidden],input:disabled,.days button:disabled').count(),0);
   await finish();
  }
  assert.equal((await writes()).length,count);
- if(platform==='mac'){
+ {
   await p.locator('#homeAdd').click();
   await p.getByRole('menuitem',{name:'Сайт',exact:true}).click();
-  await p.locator('.site-picker .series-choice').click();
+  await p.locator('.site-picker [data-kind=series]').click();
   assert.deepEqual(await read(),[morning,night]);
   await add.click();await set(2,afternoon);
   assert.deepEqual(await snapshot(),beforeLock,'editing a draft must not affect live rules');
@@ -194,10 +194,10 @@ async function verify(browser,platform){
   assert.deepEqual((await snapshot()).schedules['app:game'],revised);
   await p.locator('.today-row').filter({hasText:'Сериалы'}).click();
   assert.deepEqual(await read(),[morning,night,afternoon]);
-  assert.ok(await add.isHidden());
-  assert.equal(await slots.locator('input:enabled,.days button:enabled,.slot-remove:visible').count(),0);
+  assert.ok(await add.isVisible());
+  assert.equal(await slots.locator('input:disabled,.days button:disabled,.slot-remove[hidden]').count(),0);
   await finish();
- }else assert.ok(await p.locator('#homeAdd').isDisabled());
+ }
  assert.deepEqual(errors,[]);
  await p.close();
  console.log('PASS',platform,'multiple windows, week rollover, edits, delete, legacy hours and locking');

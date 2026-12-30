@@ -92,7 +92,9 @@ struct WarningStages {
             let sites = keys.contains { $0.hasPrefix("domain:") }
             let apps = keys.contains { $0.hasPrefix("app:") }
             let series = keys.contains(Rules.seriesKey)
+            let media = keys.contains(Rules.moviesKey) || keys.contains(Rules.shortsKey)
             if sites && apps { title = "Сайты и приложения" }
+            else if media { title = sites ? "Сайты и видео" : apps ? "Видео и приложения" : "Видео" }
             else if sites && series { title = "Сайты и сериалы" }
             else if apps && series { title = "Сериалы и приложения" }
             else if sites { title = "Сайты" }

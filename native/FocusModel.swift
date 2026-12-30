@@ -49,13 +49,8 @@ final class Focus: ObservableObject {
     private let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("FocusWindow", isDirectory: true)
     private var file: URL { folder.appendingPathComponent("native-rules.json") }
-    var locked: Bool { rules.enabled && rules.lockedBoot != nil }
-    var emergencyAvailable: Bool { rules.emergencyDay != dayKey(now) && !rules.paused(at: now) }
-
-    private func dayKey(_ date: Date) -> String {
-        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-    }
+    var locked: Bool { rules.locked }
+    var emergencyAvailable: Bool { locked && rules.canPause(at: now) }
 
     init() {
         if preview {
@@ -65,12 +60,9 @@ final class Focus: ObservableObject {
             return
         }
         let previous = folder.appendingPathComponent("rules.json")
-        if let data = (try? Data(contentsOf: file)) ?? (try? Data(contentsOf: previous)),
-           let saved = try? JSONDecoder().decode(Rules.self, from: data) {
+        if let saved = Rules.read(from: file, now: now, session: boot, legacy: previous) {
             rules = saved
-            // Reading legacy rules should not rewrite them or alter their modification time.
-            if rules.releaseAfterRestart(session: boot) { save(rules) }
-            else { tick() }
+            tick()
         }
         names = UserDefaults.standard.dictionary(forKey: "appNames") as? [String: String] ?? [:]
         paths = UserDefaults.standard.dictionary(forKey: "appPaths") as? [String: String] ?? [:]
@@ -81,33 +73,74 @@ final class Focus: ObservableObject {
 
     func update(_ next: Rules) {
         guard !locked || rules.permitsAdditions(next) else {
-            message = "Нельзя изменить закреплённое правило. Если сайт уже в него входит, добавь его отдельно после перезагрузки."
+            message = "Этот ресурс уже входит в закреплённое правило."
             return
         }
         save(next)
     }
 
-    func lock() {
-        guard !locked, let boot else { message = "Не удалось определить текущий сеанс macOS."; return }
-        guard backgroundReady && ((rules.domains.isEmpty && rules.series != true) || proxyReady) else {
+    func setVPNGuard(_ enabled: Bool) -> Bool {
+        guard !locked || enabled else {
+            message = "Отключить проверку вкладок можно после снятия замка."
+            return false
+        }
+        var next = rules
+        next.vpnGuard = enabled
+        save(next)
+        return message.isEmpty
+    }
+
+    func lock(persistExisting: Bool = false) {
+        guard locked == persistExisting, rules.persistentLock != true else {
+            message = "Состояние замка изменилось."
+            return
+        }
+        guard let boot else { message = "Не удалось определить текущий сеанс macOS."; return }
+        guard rules.pendingChanges?.isEmpty != false else {
+            message = "Отмени отложенные изменения или дождись их применения."
+            return
+        }
+        guard backgroundReady && ((rules.domains.isEmpty && rules.categoryKeys.isEmpty) || proxyReady) else {
             message = "Проверь фоновую службу перед закреплением."
             return
         }
-        guard !rules.apps.isEmpty || !rules.domains.isEmpty || rules.series == true else {
+        guard rules.hasTargets else {
             message = "Добавь хотя бы один сайт или приложение."
             return
         }
         var next = rules
         next.enabled = true
         next.lockedBoot = boot
+        next.persistentLock = true
         save(next)
+    }
+
+    func edit(_ kind: PendingChange.Kind, key: String, window: AccessWindow? = nil) -> Bool {
+        var next = rules
+        guard next.request(kind, key: key, window: window, now: Date()) else {
+            message = kind == .unlock ? "Проверь состояние закрепления." : "Проверь правило, время и лимит."
+            return false
+        }
+        save(next)
+        return message.isEmpty
+    }
+
+    func cancelChange(_ key: String) -> Bool {
+        var next = rules
+        guard next.cancelChange(key) else {
+            message = "Отложенное изменение не найдено."
+            return false
+        }
+        save(next)
+        return message.isEmpty
     }
 
     func emergency() {
         now = Date()
         guard locked, emergencyAvailable else { return }
         var next = rules
-        next.emergencyDay = dayKey(now)
+        next.emergencyDay = Rules.dayKey(now)
+        next.lastPauseAt = now.timeIntervalSince1970
         next.pauseUntil = now.addingTimeInterval(15 * 60).timeIntervalSince1970
         save(next)
     }
@@ -117,7 +150,7 @@ final class Focus: ObservableObject {
         if !preview {
             do {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try JSONEncoder().encode(next).write(to: file, options: .atomic)
+                try next.write(to: file, replacing: rules)
             } catch { message = "Не удалось сохранить правила: \(error.localizedDescription)"; return }
         }
         rules = next
@@ -128,7 +161,7 @@ final class Focus: ObservableObject {
     func tick() {
         now = Date()
         guard !preview else { return }
-        if let data = try? Data(contentsOf: file), let current = try? JSONDecoder().decode(Rules.self, from: data) {
+        if let current = Rules.read(from: file, now: now, session: boot) {
             if current != rules { rules = current }
         }
         let statusFile = folder.appendingPathComponent("agent-status.json")

@@ -66,6 +66,49 @@ enum SeriesDetector {
         return episodePath.inText(path) && (hasEpisode || hasSeason || (catalogue && episode.inText(text)))
     }
 
+    // A category belongs to a page, never to the entire video host. Ignore
+    // search parameters so links in messages and search results remain usable.
+    static func shortVideo(address: String) -> Bool {
+        guard address.utf8.count <= 16_384, let url = URL(string: address),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host()?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) else { return false }
+        func on(_ domain: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
+        let path = url.path.lowercased()
+        if on("youtube.com") { return path == "/shorts" || path.hasPrefix("/shorts/") }
+        if on("instagram.com") { return reels.inText(path) }
+        if on("vk.com") || on("vk.ru") || on("vkvideo.ru") { return clips.inText(path) }
+        return ["www.tiktok.com", "m.tiktok.com", "tiktok.com"].contains(host) &&
+            (path.isEmpty || tikTok.inText(path))
+    }
+
+    private static let reels = Signal(#"^/(?:[^/]+/)?reels?(?:/|$)"#)
+    private static let clips = Signal(#"^/(?:clips(?:-?\d+)?|clip-?\d+_\d+)(?:/|$)"#)
+    private static let tikTok = Signal(#"^/(?:(?:foryou|following|explore|friends)/?|@[^/]+/video/\d+/?)?$"#)
+    private static let filmRoute = Signal(#"/(?:movies?|films?|filmy|kino|фильмы?|мультфильмы?)/[^/ ]+"#)
+    private static let film = Signal(#"\b(?:(?:мульт|кино|теле)?фильм[ауе]?|полнометражн\w*|movie|film)\b"#)
+    private static let preview = Signal(#"\b(?:отрывок|фрагмент|клип|тизер|в кинотеатрах|билеты?|teaser|preview|clip|tickets|подборк\w*|рейтинг фильмов|список фильмов|фильмы и сериалы|что посмотреть)\b"#)
+    private static let fullLength = Signal(#"\b(?:полностью|целиком|полная версия|в хорошем качестве|озвучк\w*|дубляж\w*|full (?:movie|film)|1080p?|720p?|hd)\b"#)
+
+    static func category(address: String, title: String?, checking keys: Set<String>) -> String? {
+        if keys.contains(Rules.shortsKey), shortVideo(address: address) { return Rules.shortsKey }
+        guard keys.contains(Rules.seriesKey) || keys.contains(Rules.moviesKey) else { return nil }
+        if matches(address: address, title: title) { return keys.contains(Rules.seriesKey) ? Rules.seriesKey : nil }
+        guard keys.contains(Rules.moviesKey), address.utf8.count <= 16_384, let title,
+              let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host()?.lowercased(), host.contains("."),
+              !host.split(separator: ".").contains(where: { excludedHost.contains(String($0)) }) else { return nil }
+        let path = String(url.path.prefix(768)).lowercased()
+        let heading = String(title.prefix(480)).lowercased()
+        let text = heading + " " + path
+        guard !privatePath.inText(path), !search.inText(path),
+              !about.inText(text), !preview.inText(text), !unrelated.inText(heading),
+              !series.inText(text), !seasonNumber.inText(text), !numbered.inText(text), !code.inText(text),
+              streaming.inText(heading), (film.inText(heading) || filmRoute.inText(path)),
+              fullLength.inText(heading) || (filmRoute.inText(path) && film.inText(heading))
+        else { return nil }
+        return Rules.moviesKey
+    }
+
     private static let mediaPath = Signal(#"^/(?:[a-z]{2}/)?(?:watch|video|player|brand|catalog(?:ue)?/item|anime|аниме|serials?|serialy|series|tvshows?|episodes?|seasons?|сериалы?)/[^/]+"#)
     private static let excludedHost: Set<String> = [
         "localhost", "local", "lan", "intranet", "internal", "home", "corp", "onion", "arpa", "private",
@@ -79,7 +122,7 @@ enum SeriesDetector {
     private static let unrelated = Signal(#"\b(?:вести|новост\w*|интервью|прямой эфир|магазин\w*|купить|цен[аыу]|руб\w*|корзин\w*|личный кабинет|авторизаци\w*|sign in|login|shop|price|news|checkout)\b"#)
 
     /// Only ambiguous public media detail pages may request a local Safari source read.
-    static func needsMetadata(address: String, title: String?) -> Bool {
+    static func needsMetadata(address: String, title: String?, movies: Bool = false) -> Bool {
         guard address.utf8.count <= 4096, let url = URL(string: address),
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               url.user == nil, url.password == nil, url.port == nil,
@@ -88,7 +131,7 @@ enum SeriesDetector {
               !host.split(separator: ".").contains(where: { excludedHost.contains(String($0)) })
         else { return false }
         let path = url.path.lowercased()
-        guard mediaPath.inText(path), !privatePath.inText(path), !search.inText(path),
+        guard mediaPath.inText(path) || (movies && filmRoute.inText(path)), !privatePath.inText(path), !search.inText(path),
               url.fragment == nil, !path.contains(".."),
               url.query == nil || URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.allSatisfy({
                   let key = $0.name.lowercased()
@@ -115,7 +158,7 @@ enum SeriesDetector {
                 let raw = item["@type"] as? [String] ?? [item["@type"] as? String ?? ""]
                 let names = raw.compactMap { $0.split(separator: "/").last?.lowercased() }
                 types.formUnion(names)
-                if !Set(names).isDisjoint(with: ["webpage", "videoobject", "tvseries", "tvseason", "tvepisode"]) {
+                if !Set(names).isDisjoint(with: ["webpage", "videoobject", "movie", "tvseries", "tvseason", "tvepisode"]) {
                     add(item["name"])
                     add(item["description"])
                 }
@@ -130,14 +173,18 @@ enum SeriesDetector {
     private static let streaming = Signal(#"\b(?:смотрите|смотреть|онлайн|online|watch|stream(?:ing)?|smotret|плеер|player)\b"#)
 
     static func matchesMetadata(address: String, title: String?, head: String) -> Bool {
-        guard needsMetadata(address: address, title: title), !head.isEmpty, head.utf8.count <= 384 * 1024 else { return false }
+        metadataCategory(address: address, title: title, head: head, movies: false) == Rules.seriesKey
+    }
+
+    static func metadataCategory(address: String, title: String?, head: String, movies: Bool) -> String? {
+        guard needsMetadata(address: address, title: title, movies: movies), !head.isEmpty, head.utf8.count <= 384 * 1024 else { return nil }
         let prefix = head.prefix(96 * 1024)
         let end = prefix.range(of: #"</head\b|<body\b"#, options: [.regularExpression, .caseInsensitive])?.lowerBound ?? prefix.endIndex
         let fragment = String(prefix[..<end])
         // HTML parsing only. No WebView, external entities, script evaluation or resource loads.
         guard fragment.range(of: "<!ENTITY", options: .caseInsensitive) == nil,
               let document = try? XMLDocument(xmlString: fragment, options: [.documentTidyHTML, .nodeLoadExternalEntitiesNever]),
-              let nodes = try? document.nodes(forXPath: "/html/head/meta|/html/head/script") else { return false }
+              let nodes = try? document.nodes(forXPath: "/html/head/meta|/html/head/script") else { return nil }
         var data = Metadata()
         for case let tag as XMLElement in nodes.prefix(160) {
             func attr(_ name: String) -> String? { tag.attribute(forName: name)?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -156,10 +203,17 @@ enum SeriesDetector {
         }
         guard data.types.isDisjoint(with: ["article", "newsarticle", "blogposting", "review", "course", "product",
                                              "itemlist", "collectionpage", "searchresultspage", "howto", "learningresource"]),
-              !data.text.contains(where: { about.inText($0) || unrelated.inText($0) }) else { return false }
-        if !data.types.isDisjoint(with: ["video.tv_show", "video.episode", "tvseries", "tvseason", "tvepisode"]) { return true }
+              !data.text.contains(where: { about.inText($0) || unrelated.inText($0) }) else { return nil }
+        if !data.types.isDisjoint(with: ["video.tv_show", "video.episode", "tvseries", "tvseason", "tvepisode"]) { return Rules.seriesKey }
         let heading = String((title ?? "").prefix(480)).lowercased()
-        guard streaming.inText(heading) || data.text.contains(where: streaming.inText) else { return false }
-        return data.text.contains { show.inText($0) || numbered.inText($0) || seasonNumber.inText($0) || code.inText($0) }
+        guard streaming.inText(heading) || data.text.contains(where: streaming.inText) else { return nil }
+        if data.text.contains(where: { show.inText($0) || numbered.inText($0) || seasonNumber.inText($0) || code.inText($0) }) {
+            return Rules.seriesKey
+        }
+        let text = ([heading] + data.text).joined(separator: " ")
+        guard movies, !preview.inText(text), !series.inText(text),
+              data.types.contains("movie") || film.inText(text) &&
+                (data.types.contains("video.movie") || fullLength.inText(text)) else { return nil }
+        return Rules.moviesKey
     }
 }
